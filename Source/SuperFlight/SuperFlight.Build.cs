@@ -22,10 +22,14 @@ public class SuperFlight : ModuleRules
 			"Slate"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.AddRange(new string[] {
+			"GeometryCore",
+			"GeometryFramework"
+		});
 
 		PublicIncludePaths.AddRange(new string[] {
 			"SuperFlight",
+			"SuperFlight/Planet",
 			"SuperFlight/Variant_Platforming",
 			"SuperFlight/Variant_Platforming/Animation",
 			"SuperFlight/Variant_Combat",
