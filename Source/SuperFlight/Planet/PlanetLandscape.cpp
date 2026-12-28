@@ -1,4 +1,5 @@
 #include "PlanetLandscape.h"
+#include "OceanMindComponent.h"
 #include "OceanSurfaceComponent.h"
 #include "PlanetChunkComponent.h"
 #include "PlanetField.h"
@@ -101,6 +102,7 @@ APlanetLandscape::APlanetLandscape()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	Ocean = CreateDefaultSubobject<UOceanSurfaceComponent>(TEXT("Ocean"));
 	Ocean->SetupAttachment(RootComponent);
+	OceanMind = CreateDefaultSubobject<UOceanMindComponent>(TEXT("OceanMind"));
 }
 
 void APlanetLandscape::BeginPlay()
@@ -281,6 +283,7 @@ void APlanetLandscape::Tick(float DeltaSeconds)
 		Chunk->Priority = FMath::Min(Chunk->DistanceTo(Viewer), Chunk->DistanceTo(Viewer + Travel * 0.5)) / Chunk->Size();
 	}
 	StartBuilding(ToBuild);
+	OceanMind->UpdateMind(DeltaSeconds, Viewer, Travel.Size(), Field->GetSize());
 	UpdateSurroundings(Viewer);
 	DrawDebugShapes(Viewer);
 	LastViewer = Viewer;
@@ -521,7 +524,7 @@ void APlanetLandscape::UpdateSurroundings(const FVector& Viewer)
 	FVector Camera;
 	FRotator Rotation;
 	PlayerController->GetPlayerViewPoint(Camera, Rotation);
-	Ocean->UpdateSurface(FVector2D(Viewer), Camera / MetersToUnits);
+	Ocean->UpdateSurface(FVector2D(Viewer), Camera / MetersToUnits, OceanMind->GetActiveSpheres());
 	if (PlanetDebug::Ocean.GetValueOnGameThread())
 	{
 		Ocean->DrawDebug(FVector2D(Viewer));
@@ -834,6 +837,16 @@ void APlanetLandscape::DrawInfo(UCanvas* Canvas, APlayerController* PlayerContro
 			Canvas->DrawItem(Text);
 			Y += 22.f;
 		}
+	}
+
+	if (PlanetDebug::Ocean.GetValueOnGameThread())
+	{
+		const FOceanMood& Mood = OceanMind->GetPlayerMood();
+		FCanvasTextItem Text(FVector2D(30.0, 30.0), FText::FromString(FString::Printf(TEXT("Player sphere: attention %.2f   agitation %.2f   sync %.2f%s      Active spheres: %d (spawned: %d)"),
+			Mood.Attention, Mood.Agitation, Mood.Sync, OceanMind->IsLocked() ? TEXT("   (locked)") : TEXT(""), OceanMind->GetActiveSpheres().Num(), OceanMind->GetNumSpawned())), GEngine->GetSmallFont(), FLinearColor::White);
+		Text.EnableShadow(FLinearColor::Black);
+		Text.Scale = FVector2D(1.3);
+		Canvas->DrawItem(Text);
 	}
 
 	if (PlanetDebug::Map.GetValueOnGameThread() && MapTexture && MapTexture->GetResource())

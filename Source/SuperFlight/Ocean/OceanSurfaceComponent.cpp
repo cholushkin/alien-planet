@@ -11,7 +11,7 @@
 namespace
 {
 	constexpr double MetersToUnits = 100.0;
-	constexpr int32 WaveRows = 2;
+	constexpr int32 WaveRows = 5;
 	constexpr double RockMapSnap = 256.0;
 	constexpr double RockMapMove = 512.0;
 }
@@ -58,9 +58,14 @@ FBoxSphereBounds UOceanSurfaceComponent::CalcBounds(const FTransform& LocalToWor
 	return Super::CalcBounds(LocalToWorld).ExpandBy(50.0 * MetersToUnits);
 }
 
-void UOceanSurfaceComponent::UpdateSurface(const FVector2D& Viewer, const FVector& Camera)
+void UOceanSurfaceComponent::UpdateSurface(const FVector2D& Viewer, const FVector& Camera, const TArray<FOceanSphere>& InSpheres)
 {
-	Waves = FOceanWaves({ SwellHeight, ChopHeight, SyncHeight, RippleHeight, Sharpness, WaveSpeed });
+	Spheres = InSpheres;
+	Moods.Calm = { SwellHeight, ChopHeight, 0.0, RippleHeight, Sharpness };
+	Moods.Angry = { AngrySwellHeight, AngryChopHeight, 0.0, AngryRippleHeight, AngrySharpness };
+	Moods.SyncHeight = SyncHeight;
+	Moods.WatchingHeight = WatchingHeight;
+	Waves = FOceanWaves(WaveSpeed);
 	UpdateRockMap(Viewer);
 
 	const double Time = GetWorld()->GetTimeSeconds();
@@ -80,7 +85,12 @@ void UOceanSurfaceComponent::UpdateSurface(const FVector2D& Viewer, const FVecto
 
 double UOceanSurfaceComponent::GetWaterHeight(const FVector2D& Position) const
 {
-	return Waves.GetHeight(Position, LastTime, [this](const FVector2D& At) { return RockMap.Sample(At); });
+	return Waves.GetHeight(Position, LastTime, [this](const FVector2D& At) { return GetShape(At); });
+}
+
+FOceanWaveShape UOceanSurfaceComponent::GetShape(const FVector2D& Position) const
+{
+	return FOceanWaveShape(Moods.Blend(FOceanSphere::GetMoodAt(Spheres, Position))).LimitToRock(RockMap.Sample(Position));
 }
 
 void UOceanSurfaceComponent::UpdateRockMap(const FVector2D& Viewer)
@@ -132,9 +142,31 @@ void UOceanSurfaceComponent::SendWaves(const FVector2D& Origin, double Time)
 	for (int32 Index = 0; Index < FOceanWaves::Num; ++Index)
 	{
 		const FOceanWave& Wave = Waves[Index];
-		Pixels[Index] = FVector4f(Wave.Direction.X, Wave.Direction.Y, Wave.WaveNumber, Wave.Height);
-		Pixels[Index + FOceanWaves::Num] = FVector4f(Wave.Push, Waves.GetPhase(Index, Origin, Time), Waves.GetPhase(Index, Origin, LastTime), Wave.Length);
+		Pixels[Index] = FVector4f(Wave.Direction.X, Wave.Direction.Y, Wave.WaveNumber, Wave.Share);
+		Pixels[Index + FOceanWaves::Num] = FVector4f(float(Wave.Group), Waves.GetPhase(Index, Origin, Time), Waves.GetPhase(Index, Origin, LastTime), Wave.Length);
 	}
+	FMemory::Memzero(Pixels + FOceanWaves::Num * 2, FOceanWaves::Num * (WaveRows - 2) * sizeof(FVector4f));
+
+	FVector4f* Values = Pixels + FOceanWaves::Num * 2;
+	Values[0] = FVector4f(Moods.Calm.SwellHeight, Moods.Calm.ChopHeight, Moods.Calm.RippleHeight, Moods.Calm.Sharpness);
+	Values[1] = FVector4f(Moods.Angry.SwellHeight, Moods.Angry.ChopHeight, Moods.Angry.RippleHeight, Moods.Angry.Sharpness);
+	Values[2] = FVector4f(Moods.SyncHeight, Moods.WatchingHeight, FMath::Fmod(Time / PulseTime, 1.0), FMath::Fmod(Time / BeatTime, 1.0));
+	Values[3] = FVector4f(Spheres.Num(), PulseRings, EyeRing, 0.f);
+	for (int32 Group = 0; Group < int32(EOceanWaveGroup::Num); ++Group)
+	{
+		Values[4][Group] = FOceanWaves::GetGroupSteepness(EOceanWaveGroup(Group));
+	}
+
+	static_assert(FOceanSphere::MaxActive <= FOceanWaves::Num);
+	FVector4f* Balls = Pixels + FOceanWaves::Num * 3;
+	FVector4f* Tones = Pixels + FOceanWaves::Num * 4;
+	for (int32 Index = 0; Index < Spheres.Num(); ++Index)
+	{
+		const FOceanSphere& Sphere = Spheres[Index];
+		Balls[Index] = FVector4f(FVector3f(Sphere.Center - FVector(Origin, 0.0)), Sphere.Radius);
+		Tones[Index] = FVector4f(Sphere.Mood.Attention, Sphere.Mood.Agitation, Sphere.Mood.Sync, Sphere.GetEdge());
+	}
+
 	const FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, FOceanWaves::Num, WaveRows);
 	WaveTexture->UpdateTextureRegions(0, 1, Region, FOceanWaves::Num * sizeof(FVector4f), sizeof(FVector4f), reinterpret_cast<uint8*>(Pixels),
 		[](uint8* Data, const FUpdateTextureRegion2D* Regions)
@@ -146,7 +178,7 @@ void UOceanSurfaceComponent::SendWaves(const FVector2D& Origin, double Time)
 	if (Surface && Below)
 	{
 		const FVector2D Offset = Origin - RockMap.Center;
-		const FLinearColor Area(Offset.X, Offset.Y, 1.0 / FOceanRockMap::Size, Waves.GetMaxHeight());
+		const FLinearColor Area(Offset.X, Offset.Y, 1.0 / FOceanRockMap::Size, 0.f);
 		Surface->SetVectorParameterValue(TEXT("Area"), Area);
 		Below->SetVectorParameterValue(TEXT("Area"), Area);
 	}
@@ -155,6 +187,13 @@ void UOceanSurfaceComponent::SendWaves(const FVector2D& Origin, double Time)
 void UOceanSurfaceComponent::DrawDebug(const FVector2D& Viewer) const
 {
 #if ENABLE_DRAW_DEBUG
+	for (const FOceanSphere& Sphere : Spheres)
+	{
+		const FOceanMood& Mood = Sphere.Mood;
+		const FColor Color = FLinearColor(Mood.Agitation, Mood.Attention, FMath::Max(Mood.Sync, Mood.Attention)).ToFColor(true);
+		DrawDebugSphere(GetWorld(), Sphere.Center * MetersToUnits, Sphere.Radius * MetersToUnits, 32, Color, false, -1.f, 0, 60.f);
+	}
+
 	constexpr int32 Range = 12;
 	constexpr double Spacing = 5.0;
 	for (int32 Y = -Range; Y <= Range; ++Y)

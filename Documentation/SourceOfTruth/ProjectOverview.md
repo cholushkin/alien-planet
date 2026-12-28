@@ -29,7 +29,7 @@ There is one runtime module, `SuperFlight`, in `Source/SuperFlight/`.
 | `SuperFlightCharacter` | Walking, jumping and flying character with an orbiting camera (spring arm). Flight: [Flight.md](Flight.md) |
 | `SuperFlightGameMode`, `SuperFlightPlayerController` | Template game mode and player controller |
 | `Planet/` | Prototype of the generated, wrapping planet |
-| `Ocean/` | Ocean surface: [Ocean.md](Ocean.md) |
+| `Ocean/` | Ocean surface and mood: [Ocean.md](Ocean.md) |
 | `Variant_Combat/`, `Variant_Platforming/`, `Variant_SideScrolling/` | Template sample games, not used by the default map |
 
 - Module dependencies are listed in `Source/SuperFlight/SuperFlight.Build.cs`. A new source subfolder that other folders include from must be added to `PublicIncludePaths` there.

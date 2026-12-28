@@ -3,50 +3,142 @@
 #define OCEAN_WAVES 18
 #define OCEAN_FINEST_CELL 2.0
 #define OCEAN_CELLS_TO_EDGE 32.0
+#define OCEAN_TWO_PI 6.2831853
+#define OCEAN_VALUES 2
+#define OCEAN_BALLS 3
+#define OCEAN_TONES 4
 
-float OceanScale(Texture2D Rock, SamplerState RockSampler, float4 Area, float2 Position)
+struct FOceanMood
 {
+	float3 Values;
+	float Eye;
+	float Pulse;
+};
+
+struct FOceanWaveShape
+{
+	float4 Heights;
+	float MaxHeight;
+	float Push;
+};
+
+FOceanMood OceanMood(Texture2D Waves, float2 Position)
+{
+	const float2 Phases = Waves.Load(int3(2, OCEAN_VALUES, 0)).zw;
+	const float4 Style = Waves.Load(int3(3, OCEAN_VALUES, 0));
+	const int Count = (int)Style.x;
+	float3 Rest = 1.0;
+	FOceanMood Mood;
+	Mood.Eye = 0.0;
+	Mood.Pulse = 0.0;
+	LOOP
+	for (int Index = 0; Index < Count; Index++)
+	{
+		const float4 Ball = Waves.Load(int3(Index, OCEAN_BALLS, 0));
+		const float4 Tone = Waves.Load(int3(Index, OCEAN_TONES, 0));
+		const float Distance = length(float3(Position, 0.0) - Ball.xyz);
+		const float Weight = 1.0 - smoothstep(Ball.w - Tone.w, Ball.w, Distance);
+		const float Part = Distance / Ball.w;
+		const float Ring = (Part - Style.z) * 10.0;
+		Rest *= 1.0 - Tone.xyz * Weight;
+		Mood.Eye += Tone.x * (exp(-Ring * Ring) + 0.25 * Weight);
+		Mood.Pulse += Tone.y * Weight * pow(0.5 + 0.5 * cos((Part * Style.y - Phases.x) * OCEAN_TWO_PI), 8.0);
+	}
+	Mood.Values = float3((1.0 - Rest.x) * Rest.y, 1.0 - Rest.yz);
+	Mood.Eye = min(Mood.Eye, 1.25) * Rest.y;
+	Mood.Pulse = min(Mood.Pulse, 1.0);
+	return Mood;
+}
+
+FOceanWaveShape OceanShape(Texture2D Waves, Texture2D Rock, SamplerState RockSampler, float4 Area, float2 Position, float3 Mood)
+{
+	const float4 Calm = Waves.Load(int3(0, OCEAN_VALUES, 0));
+	const float4 Angry = Waves.Load(int3(1, OCEAN_VALUES, 0));
+	const float2 Special = Waves.Load(int3(2, OCEAN_VALUES, 0)).xy;
+	const float4 Steepness = Waves.Load(int3(4, OCEAN_VALUES, 0));
+	const float4 Blend = lerp(Calm, Angry, Mood.y);
+
+	FOceanWaveShape Shape;
+	Shape.Heights = float4(Blend.xy * (1.0 - Mood.z), Special.x * Mood.z, Blend.z * (1.0 - Mood.z));
+	const float Flat = lerp(1.0, min(1.0, Special.y / max(dot(Shape.Heights, 1.0), 0.01)), Mood.x);
+	Shape.Heights *= Flat;
+	Shape.MaxHeight = 0.5 * dot(Shape.Heights, 1.0);
+	Shape.Push = min(1.0, clamp(Blend.w * Flat, 0.0, 0.9) / max(dot(Shape.Heights, Steepness), 1e-6));
+
 	const float Distance = Rock.SampleLevel(RockSampler, (Position + Area.xy) * Area.z + 0.5, 0).r;
-	return saturate(Distance * 0.5 / max(Area.w, 0.01));
+	const float Limit = saturate(Distance * 0.5 / max(Shape.MaxHeight, 0.01));
+	Shape.Heights *= Limit;
+	Shape.MaxHeight *= Limit;
+	return Shape;
 }
 
 float3 OceanOffset(Texture2D Waves, Texture2D Rock, SamplerState RockSampler, float4 Area, float2 Position, float Previous)
 {
 	const float Cell = max(OCEAN_FINEST_CELL, max(abs(Position.x), abs(Position.y)) / OCEAN_CELLS_TO_EDGE);
+	const FOceanWaveShape Shape = OceanShape(Waves, Rock, RockSampler, Area, Position, OceanMood(Waves, Position).Values);
 	float3 Offset = 0;
 	for (int Index = 0; Index < OCEAN_WAVES; Index++)
 	{
-		const float4 Shape = Waves.Load(int3(Index, 0, 0));
+		const float4 Wave = Waves.Load(int3(Index, 0, 0));
 		const float4 State = Waves.Load(int3(Index, 1, 0));
-		const float Fade = saturate(State.w / (Cell * 4.0) - 1.0);
+		const float Height = Wave.w * Shape.Heights[(int)State.x] * saturate(State.w / (Cell * 4.0) - 1.0);
 		float Sin, Cos;
-		sincos(dot(Shape.xy, Position) * Shape.z + (Previous > 0.5 ? State.z : State.y), Sin, Cos);
-		Offset += float3(Shape.xy * (State.x * Cos), Shape.w * Sin) * Fade;
+		sincos(dot(Wave.xy, Position) * Wave.z + (Previous > 0.5 ? State.z : State.y), Sin, Cos);
+		Offset += Height * float3(Wave.xy * (Shape.Push * Cos), Sin);
 	}
-	return Offset * OceanScale(Rock, RockSampler, Area, Position) * 100.0;
+	return Offset * 100.0;
 }
 
-float3 OceanNormal(Texture2D Waves, Texture2D Rock, SamplerState RockSampler, float4 Area, float2 Position, out float Crest, out float Blur)
+float3 OceanSurface(Texture2D Waves, Texture2D Rock, SamplerState RockSampler, float4 Area, float2 Position, out float Crest, out float Blur, out float3 Mood, out float Eye, out float Pulse)
 {
 	const float Pixel = max(length(ddx(Position)), length(ddy(Position)));
-	const float Scale = OceanScale(Rock, RockSampler, Area, Position);
+	const FOceanMood Local = OceanMood(Waves, Position);
+	const FOceanWaveShape Shape = OceanShape(Waves, Rock, RockSampler, Area, Position, Local.Values);
 	float3 Normal = float3(0, 0, 1);
 	float Height = 0;
 	float Lost = 0;
 	for (int Index = 0; Index < OCEAN_WAVES; Index++)
 	{
-		const float4 Shape = Waves.Load(int3(Index, 0, 0));
+		const float4 Wave = Waves.Load(int3(Index, 0, 0));
 		const float4 State = Waves.Load(int3(Index, 1, 0));
 		const float Fade = saturate(State.w / (Pixel * 4.0) - 0.5);
-		const float Steepness = Shape.w * Shape.z * Scale;
+		const float WaveHeight = Wave.w * Shape.Heights[(int)State.x];
+		const float Steepness = WaveHeight * Wave.z;
 		float Sin, Cos;
-		sincos(dot(Shape.xy, Position) * Shape.z + State.y, Sin, Cos);
-		Normal.xy -= Shape.xy * (Steepness * Cos * Fade);
-		Normal.z -= State.x * Shape.z * Scale * Sin * Fade;
-		Height += Shape.w * Sin;
+		sincos(dot(Wave.xy, Position) * Wave.z + State.y, Sin, Cos);
+		Normal.xy -= Wave.xy * (Steepness * Cos * Fade);
+		Normal.z -= Steepness * Shape.Push * Sin * Fade;
+		Height += WaveHeight * Sin;
 		Lost += Steepness * Steepness * (1.0 - Fade * Fade);
 	}
-	Crest = saturate(Height * Scale / max(Area.w, 0.01));
+	Crest = saturate(Height / max(Shape.MaxHeight, 0.01));
 	Blur = sqrt(Lost);
+	Mood = Local.Values;
+	Eye = Local.Eye;
+	Pulse = Local.Pulse;
 	return normalize(Normal);
+}
+
+float3 OceanNormal(Texture2D Waves, Texture2D Rock, SamplerState RockSampler, float4 Area, float2 Position, out float Crest, out float Blur)
+{
+	float3 Mood;
+	float Eye, Pulse;
+	return OceanSurface(Waves, Rock, RockSampler, Area, Position, Crest, Blur, Mood, Eye, Pulse);
+}
+
+float3 OceanScattering(float3 Scattering, float3 Mood)
+{
+	return Scattering * lerp(1.0, 0.2, Mood.y);
+}
+
+float3 OceanGlow(Texture2D Waves, float3 CalmColor, float3 WatchingColor, float3 AngryColor, float3 SyncColor, float Strength, float Focus, float Crest, float3 Mood, float Eye, float Pulse)
+{
+	const float BeatPhase = Waves.Load(int3(2, OCEAN_VALUES, 0)).w;
+	const float Beat = pow(0.5 + 0.5 * cos(BeatPhase * OCEAN_TWO_PI), 3.0);
+	const float Crests = pow(Crest, Focus);
+	float3 Glow = CalmColor * Crests * (1.0 - 0.8 * max(Mood.x, Mood.y));
+	Glow += WatchingColor * Eye;
+	Glow += AngryColor * Pulse * (0.1 + Crests);
+	Glow = lerp(Glow, SyncColor * Crests * (0.1 + Beat), Mood.z);
+	return Glow * Strength;
 }

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/DynamicMeshComponent.h"
 #include "OceanRockMap.h"
+#include "OceanSpheres.h"
 #include "OceanWaves.h"
 #include "Tasks/Task.h"
 #include "OceanSurfaceComponent.generated.h"
@@ -21,7 +22,7 @@ public:
 	UOceanSurfaceComponent();
 
 	void Start(const TSharedPtr<const FPlanetField>& InField);
-	void UpdateSurface(const FVector2D& Viewer, const FVector& Camera);
+	void UpdateSurface(const FVector2D& Viewer, const FVector& Camera, const TArray<FOceanSphere>& InSpheres);
 	double GetWaterHeight(const FVector2D& Position) const;
 	bool IsUnderwater() const { return bUnderwater; }
 	void DrawDebug(const FVector2D& Viewer) const;
@@ -41,7 +42,7 @@ public:
 	float ChopHeight = 0.25f;
 
 	UPROPERTY(EditAnywhere, Category="Ocean", meta=(ClampMin="0", Units="m"))
-	float SyncHeight = 0.f;
+	float SyncHeight = 3.f;
 
 	UPROPERTY(EditAnywhere, Category="Ocean", meta=(ClampMin="0", Units="m"))
 	float RippleHeight = 0.07f;
@@ -52,9 +53,37 @@ public:
 	UPROPERTY(EditAnywhere, Category="Ocean", meta=(ClampMin="0"))
 	float WaveSpeed = 0.7f;
 
+	UPROPERTY(EditAnywhere, Category="Ocean|Angry", meta=(ClampMin="0", Units="m"))
+	float AngrySwellHeight = 4.5f;
+
+	UPROPERTY(EditAnywhere, Category="Ocean|Angry", meta=(ClampMin="0", Units="m"))
+	float AngryChopHeight = 1.5f;
+
+	UPROPERTY(EditAnywhere, Category="Ocean|Angry", meta=(ClampMin="0", Units="m"))
+	float AngryRippleHeight = 0.15f;
+
+	UPROPERTY(EditAnywhere, Category="Ocean|Angry", meta=(ClampMin="0", ClampMax="0.9"))
+	float AngrySharpness = 0.9f;
+
+	UPROPERTY(EditAnywhere, Category="Ocean|Angry", meta=(ClampMin="0"))
+	float PulseRings = 2.f;
+
+	UPROPERTY(EditAnywhere, Category="Ocean|Angry", meta=(ClampMin="0.2", Units="s"))
+	float PulseTime = 2.f;
+
+	UPROPERTY(EditAnywhere, Category="Ocean|Watching", meta=(ClampMin="0", Units="m"))
+	float WatchingHeight = 0.3f;
+
+	UPROPERTY(EditAnywhere, Category="Ocean|Watching", meta=(ClampMin="0", ClampMax="1"))
+	float EyeRing = 0.7f;
+
+	UPROPERTY(EditAnywhere, Category="Ocean|Sync", meta=(ClampMin="0.2", Units="s"))
+	float BeatTime = 2.f;
+
 private:
 	void UpdateRockMap(const FVector2D& Viewer);
 	void UseRockMap(FOceanRockMap&& Map);
+	FOceanWaveShape GetShape(const FVector2D& Position) const;
 	void SendWaves(const FVector2D& Origin, double Time);
 
 	UPROPERTY(Transient)
@@ -71,6 +100,8 @@ private:
 
 	TSharedPtr<const FPlanetField> Field;
 	FOceanWaves Waves;
+	FOceanWaveMoods Moods;
+	TArray<FOceanSphere> Spheres;
 	FOceanRockMap RockMap;
 	UE::Tasks::TTask<FOceanRockMap> RockMapTask;
 	double LastTime = 0.0;

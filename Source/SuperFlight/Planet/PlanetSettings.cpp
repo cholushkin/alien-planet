@@ -12,7 +12,7 @@ namespace PlanetDebug
 	TAutoConsoleVariable<bool> Collision(TEXT("SuperFlight.Debug.Collision"), false, TEXT("Boxes around chunks that have collision."));
 	TAutoConsoleVariable<bool> Hexagons(TEXT("SuperFlight.Debug.Hexagons"), false, TEXT("Borders and numbers of nearby hexagons."));
 	TAutoConsoleVariable<bool> PlanetEdges(TEXT("SuperFlight.Debug.PlanetEdges"), false, TEXT("Walls where the planet wraps around."));
-	TAutoConsoleVariable<bool> Ocean(TEXT("SuperFlight.Debug.Ocean"), false, TEXT("Points on the water height that gameplay uses. They must sit on the surface."));
+	TAutoConsoleVariable<bool> Ocean(TEXT("SuperFlight.Debug.Ocean"), false, TEXT("Mood spheres and values, and points on the water height that gameplay uses. The points must sit on the surface."));
 	TAutoConsoleVariable<bool> FreezeStreaming(TEXT("SuperFlight.Debug.FreezeStreaming"), false, TEXT("Stop loading and unloading, to look at the detail levels from outside."));
 }
 

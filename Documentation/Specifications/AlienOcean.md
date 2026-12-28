@@ -1,6 +1,6 @@
 # Alien Ocean
 
-> **Status:** step 1 is built and also works in a packaged game. See [Ocean.md](../SourceOfTruth/Ocean.md). Steps 2 to 5 wait for approval.
+> **Status:** steps 1 and 2 are built. Moods were first planned for the whole ocean; they now live in spheres. See [Ocean.md](../SourceOfTruth/Ocean.md). Step 1 also works in a packaged game; step 2 is not tested there yet. Steps 3 to 5 wait for approval.
 
 An ocean that feels like one intelligent being. Its waves show its mood, and patterns on its surface react to the player and remember them. This combines options 1 and 2 from the [brainstorm](../Brainstorm/AlienOcean.md). All numbers are starting values to tune.
 
@@ -52,7 +52,7 @@ Three values from 0 to 1. The brainstorm lists more; add them only if these work
 
 Values rise over 2 to 5 seconds and never jump. Gameplay code uses two calls:
 
-- `ReportEvent(Position, Radius, Strength)`: makes a ripple and raises agitation.
+- `ReportEvent(Position, Radius, Strength)`: makes a ripple and raises agitation. Step 2 built it as an angry sphere; step 3 adds the ripple.
 - `GetWaterHeight(Position)`: returns the height of the waves, without ripples.
 
 All thresholds and times are `UPROPERTY(EditAnywhere)`.
@@ -140,7 +140,7 @@ C++ and the shader calculate waves separately, so they can drift apart. Check th
 
 ## Performance target
 
-At most **1.5 ms GPU and 0.2 ms CPU** per frame for the whole ocean, on the development PC at 1600 × 900. This is a goal. After step 1, in the editor with a window of about 1000 × 890, comparing with the ocean hidden: no measurable GPU cost near the water, and 1 to 2 ms from 600 m up, where water fills the screen. CPU time is not measured yet. Measure after every step. If it is too slow, first update the far layer less often, then shrink the near layer to 512 cells.
+At most **1.5 ms GPU and 0.2 ms CPU** per frame for the whole ocean, on the development PC at 1600 × 900. This is a goal. After step 1, in the editor with a window of about 1000 × 890, comparing with the ocean hidden: no measurable GPU cost near the water, and 1 to 2 ms from 600 m up, where water fills the screen. After step 2, measured with up to 16 mood spheres: [Ocean.md](../SourceOfTruth/Ocean.md#performance). Measure after every step. If it is too slow, first update the far layer less often, then shrink the near layer to 512 cells.
 
 ## Risks
 

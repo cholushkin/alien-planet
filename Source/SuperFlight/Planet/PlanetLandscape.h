@@ -10,6 +10,7 @@ class UCanvas;
 class UDirectionalLightComponent;
 class UExponentialHeightFogComponent;
 class UMaterialInterface;
+class UOceanMindComponent;
 class UOceanSurfaceComponent;
 class UPlanetChunkComponent;
 class USkyAtmosphereComponent;
@@ -59,6 +60,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, Category="Look")
 	TObjectPtr<UOceanSurfaceComponent> Ocean;
+
+	UPROPERTY(VisibleAnywhere, Category="Look")
+	TObjectPtr<UOceanMindComponent> OceanMind;
 
 	UPROPERTY(EditAnywhere, Category="Look")
 	bool bCreateSkyAndLight = true;

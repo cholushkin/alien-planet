@@ -1,5 +1,7 @@
 #include "OceanMesh.h"
+#include "OceanMindComponent.h"
 #include "OceanRockMap.h"
+#include "OceanSpheres.h"
 #include "OceanWaves.h"
 #include "PlanetField.h"
 #include "Math/RandomStream.h"
@@ -10,51 +12,162 @@
 namespace
 {
 	constexpr EAutomationTestFlags OceanTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter;
-	const FOceanWaveSettings OceanTestSettings[] = { {}, { 6.0, 2.0, 0.0, 0.3, 0.9, 1.0 }, { 0.1, 0.1, 3.0, 0.1, 5.0, 1.0 }, { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 } };
+	const FOceanWaveMoods OceanTestMoods;
+
+	TArray<FOceanSphere> MakeSpheres(FRandomStream& Random, const FVector2D& Near, int32 Count)
+	{
+		TArray<FOceanSphere> Spheres;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			FOceanSphere& Sphere = Spheres.AddDefaulted_GetRef();
+			Sphere.Radius = Random.FRandRange(50.0, 800.0);
+			Sphere.Center = FVector(Near.X + Random.FRandRange(-600.0, 600.0), Near.Y + Random.FRandRange(-600.0, 600.0), Random.FRandRange(-50.0, 200.0));
+			Sphere.Mood = { Random.FRand(), Random.FRand(), Random.FRand() };
+		}
+		return Spheres;
+	}
+
+	FOceanWaveShape GetTestShape(const TArray<FOceanSphere>& Spheres, const FVector2D& Position)
+	{
+		return FOceanWaveShape(OceanTestMoods.Blend(FOceanSphere::GetMoodAt(Spheres, Position)));
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOceanFoldTest, "SuperFlight.Ocean.WavesNeverFold", OceanTestFlags)
 bool FOceanFoldTest::RunTest(const FString& Parameters)
 {
 	constexpr double Step = 0.01;
-	for (const FOceanWaveSettings& Settings : OceanTestSettings)
+	const FOceanWaves Waves;
+	FRandomStream Random(3);
+	int32 Folded = 0;
+	double Tightest = 1.0;
+	for (int32 Index = 0; Index < 60000; ++Index)
 	{
-		const FOceanWaves Waves(Settings);
-		FRandomStream Random(3);
-		int32 Folded = 0;
-		for (int32 Index = 0; Index < 20000; ++Index)
+		const FVector2D Position(Random.FRandRange(-5000.0, 5000.0), Random.FRandRange(-5000.0, 5000.0));
+		TArray<FOceanSphere> Spheres = MakeSpheres(Random, Position, Index % 5);
+		if (Index % 2)
 		{
-			const FVector2D Position(Random.FRandRange(-5000.0, 5000.0), Random.FRandRange(-5000.0, 5000.0));
-			const double Angle = Random.FRandRange(0.0, UE_DOUBLE_TWO_PI);
-			const FVector2D Direction(FMath::Cos(Angle), FMath::Sin(Angle));
-			const double Time = Random.FRandRange(0.0, 10000.0);
-			const FVector Change = Waves.GetOffset(Position + Direction * Step, Time, 1.0) - Waves.GetOffset(Position, Time, 1.0);
-			Folded += Step + (FVector2D(Change) | Direction) <= 0.0;
+			for (FOceanSphere& Sphere : Spheres)
+			{
+				Sphere.Mood = { 0.0, 1.0, 0.0 };
+			}
 		}
-		TestEqual(TEXT("Places where the surface folds over"), Folded, 0);
+		const double Angle = Random.FRandRange(0.0, UE_DOUBLE_TWO_PI);
+		const FVector2D Direction(FMath::Cos(Angle), FMath::Sin(Angle));
+		const double Time = Random.FRandRange(0.0, 10000.0);
+		auto Offset = [&](const FVector2D& At) { return Waves.GetOffset(At, Time, GetTestShape(Spheres, At)); };
+		const FVector Change = Offset(Position + Direction * Step) - Offset(Position);
+		const double Stretch = 1.0 + (FVector2D(Change) | Direction) / Step;
+		Tightest = FMath::Min(Tightest, Stretch);
+		Folded += Stretch <= 0.0;
 	}
+	AddInfo(FString::Printf(TEXT("Tightest place keeps %.2f of its width"), Tightest));
+	TestEqual(TEXT("Places where the surface folds over"), Folded, 0);
 	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOceanHeightTest, "SuperFlight.Ocean.HeightMatchesSurface", OceanTestFlags)
 bool FOceanHeightTest::RunTest(const FString& Parameters)
 {
-	for (const FOceanWaveSettings& Settings : OceanTestSettings)
+	const FOceanWaves Waves;
+	FRandomStream Random(5);
+	double Largest = 0.0;
+	double Seconds = 0.0;
+	constexpr int32 Count = 10000;
+	for (int32 Index = 0; Index < Count; ++Index)
 	{
-		const FOceanWaves Waves(Settings);
-		FRandomStream Random(5);
-		double Largest = 0.0;
-		for (int32 Index = 0; Index < 5000; ++Index)
-		{
-			const FVector2D Position(Random.FRandRange(-100000.0, 100000.0), Random.FRandRange(-100000.0, 100000.0));
-			const double Time = Random.FRandRange(0.0, 10000.0);
-			const FVector Offset = Waves.GetOffset(Position, Time, 1.0);
-			const double Height = Waves.GetHeight(Position + FVector2D(Offset), Time, [](const FVector2D&) { return 1000.0; });
-			Largest = FMath::Max(Largest, FMath::Abs(Height - Offset.Z));
-		}
-		AddInfo(FString::Printf(TEXT("Largest height error: %.4f m"), Largest));
-		TestTrue(TEXT("Height is within 5 cm of the surface"), Largest < 0.05);
+		const FVector2D Position(Random.FRandRange(-100000.0, 100000.0), Random.FRandRange(-100000.0, 100000.0));
+		const TArray<FOceanSphere> Spheres = MakeSpheres(Random, Position, FOceanSphere::MaxActive);
+		const double Time = Random.FRandRange(0.0, 10000.0);
+		const FVector Offset = Waves.GetOffset(Position, Time, GetTestShape(Spheres, Position));
+		const double Start = FPlatformTime::Seconds();
+		const double Height = Waves.GetHeight(Position + FVector2D(Offset), Time, [&](const FVector2D& At) { return GetTestShape(Spheres, At); });
+		Seconds += FPlatformTime::Seconds() - Start;
+		Largest = FMath::Max(Largest, FMath::Abs(Height - Offset.Z));
 	}
+	AddInfo(FString::Printf(TEXT("Largest height error: %.4f m. One height with 16 spheres takes %.2f microseconds"), Largest, Seconds / Count * 1e6));
+	TestTrue(TEXT("Height is within 5 cm of the surface"), Largest < 0.05);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOceanSphereTest, "SuperFlight.Ocean.SpheresBlend", OceanTestFlags)
+bool FOceanSphereTest::RunTest(const FString& Parameters)
+{
+	const FOceanSphere Angry = { FVector::ZeroVector, 300.0, { 0.0, 0.6, 0.0 } };
+	const FOceanSphere Watching = { FVector::ZeroVector, 300.0, { 1.0, 0.0, 0.0 } };
+	const FOceanSphere High = { FVector(0.0, 0.0, 400.0), 300.0, { 0.0, 1.0, 0.0 } };
+	const FVector2D Middle = FVector2D::ZeroVector;
+	TestEqual(TEXT("Mood outside a sphere"), FOceanSphere::GetMoodAt({ Angry }, FVector2D(301.0, 0.0)).Agitation, 0.0);
+	TestEqual(TEXT("Mood under a sphere that does not touch the water"), FOceanSphere::GetMoodAt({ High }, Middle).Agitation, 0.0);
+	TestEqual(TEXT("Mood inside one sphere"), FOceanSphere::GetMoodAt({ Angry }, Middle).Agitation, 0.6, 1e-6);
+	TestEqual(TEXT("Mood inside two spheres adds up"), FOceanSphere::GetMoodAt({ Angry, Angry }, Middle).Agitation, 0.84, 1e-6);
+	TestEqual(TEXT("Anger pushes attention away"), FOceanSphere::GetMoodAt({ Watching, Angry }, Middle).Attention, 0.4, 1e-6);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOceanMindTest, "SuperFlight.Ocean.MindReacts", OceanTestFlags)
+bool FOceanMindTest::RunTest(const FString& Parameters)
+{
+	constexpr double Frame = 1.0 / 60.0;
+	const FVector2D Planet(50000.0, 40000.0);
+	UOceanMindComponent* Mind = NewObject<UOceanMindComponent>();
+	auto Wait = [&](double Seconds, const FVector& Viewer, double Speed)
+	{
+		for (double Time = 0.0; Time < Seconds; Time += Frame)
+		{
+			Mind->UpdateMind(Frame, Viewer, Speed, Planet);
+		}
+	};
+	const FVector High(0.0, 0.0, 500.0);
+	const FVector Low(0.0, 0.0, 5.0);
+
+	Wait(10.0, High, 300.0);
+	TestEqual(TEXT("Active spheres when flying high"), Mind->GetActiveSpheres().Num(), 0);
+	Wait(1.0, FVector(0.0, 0.0, 190.0), 10.0);
+	const double Slow = Mind->GetPlayerMood().Attention;
+	Wait(30.0, High, 0.0);
+	TestEqual(TEXT("Attention after leaving"), Mind->GetPlayerMood().Attention, 0.0);
+	Wait(1.0, Low, 100.0);
+	TestTrue(TEXT("Low and quick is noticed faster"), Mind->GetPlayerMood().Attention > Slow * 1.5);
+	Wait(5.0, Low, 100.0);
+	TestEqual(TEXT("Attention after staying low"), Mind->GetPlayerMood().Attention, 1.0);
+	Wait(30.0, High, 0.0);
+
+	Mind->ReportEvent(FVector(100.0, 0.0, 0.0), 300.0, 1.0);
+	Wait(3.1, High, 0.0);
+	TestTrue(TEXT("An event makes an angry sphere"), FOceanSphere::GetMoodAt(Mind->GetActiveSpheres(), FVector2D(100.0, 0.0)).Agitation > 0.9);
+	TestEqual(TEXT("Agitation far from the event"), FOceanSphere::GetMoodAt(Mind->GetActiveSpheres(), FVector2D(1000.0, 0.0)).Agitation, 0.0);
+	Wait(1.0, High + FVector(Planet.X, -Planet.Y, 0.0), 0.0);
+	TestTrue(TEXT("The event is still there after a full lap"), FOceanSphere::GetMoodAt(Mind->GetActiveSpheres(), FVector2D(100.0 + Planet.X, -Planet.Y)).Agitation > 0.9);
+	Wait(62.0, High, 0.0);
+	TestEqual(TEXT("Active spheres after the event"), Mind->GetNumSpawned(), 0);
+
+	for (int32 Index = 0; Index < 40; ++Index)
+	{
+		Mind->SpawnSphere(FVector(Index * 200.0, 0.0, 0.0), 300.0, { 0.0, 0.0, 1.0 }, 1.0, 1000.0, 1.0);
+	}
+	int32 Most = 0;
+	double LargestJump = 0.0;
+	TArray<FOceanSphere> Before;
+	for (double X = 0.0; X < 8000.0; X += 300.0 * Frame)
+	{
+		Mind->UpdateMind(Frame, FVector(X, 0.0, 5.0), 300.0, Planet);
+		const TArray<FOceanSphere>& Now = Mind->GetActiveSpheres();
+		Most = FMath::Max(Most, Now.Num());
+		for (double At = 0.0; At < 8000.0; At += 200.0)
+		{
+			const FVector2D Position(At, 0.0);
+			LargestJump = FMath::Max(LargestJump, FMath::Abs(FOceanSphere::GetMoodAt(Now, Position).Sync - FOceanSphere::GetMoodAt(Before, Position).Sync));
+		}
+		Before = Now;
+	}
+	const double Start = FPlatformTime::Seconds();
+	Wait(10.0, Low, 0.0);
+	AddInfo(FString::Printf(TEXT("Updating 40 spheres takes %.2f microseconds. Largest mood change in one frame: %.3f"), (FPlatformTime::Seconds() - Start) / 600.0 * 1e6, LargestJump));
+	TestEqual(TEXT("Most active spheres"), Most, FOceanSphere::MaxActive);
+	TestTrue(TEXT("Spheres fade when they take turns"), LargestJump < 0.05);
+	Mind->ClearSpheres();
+	TestEqual(TEXT("Spheres after clearing"), Mind->GetNumSpawned(), 0);
 	return true;
 }
 
@@ -62,7 +175,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOceanRockTest, "SuperFlight.Ocean.WavesStayBel
 bool FOceanRockTest::RunTest(const FString& Parameters)
 {
 	const FPlanetField Field(1, 12, 14);
-	const FOceanWaves Waves(OceanTestSettings[1]);
+	const FOceanWaveSettings Angry = OceanTestMoods.Blend({ 0.0, 1.0, 0.0 });
 	const FVector2D Size = Field.GetSize();
 	const FVector2D Center = Field.GetHexCenter(1, 0);
 	const double Start = FPlatformTime::Seconds();
@@ -87,7 +200,7 @@ bool FOceanRockTest::RunTest(const FString& Parameters)
 		if (Distance > 0.0 && Distance < 10.0)
 		{
 			++NearRock;
-			TooHigh += Waves.GetScale(Map.Sample(Position)) * Waves.GetMaxHeight() > Distance * 0.75;
+			TooHigh += FOceanWaveShape(Angry).LimitToRock(Map.Sample(Position)).MaxHeight > Distance * 0.75;
 		}
 	}
 	AddInfo(FString::Printf(TEXT("%d places near rock, %d where waves can get too high"), NearRock, TooHigh));
