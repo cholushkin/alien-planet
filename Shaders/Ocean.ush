@@ -1,0 +1,52 @@
+#pragma once
+
+#define OCEAN_WAVES 18
+#define OCEAN_FINEST_CELL 2.0
+#define OCEAN_CELLS_TO_EDGE 32.0
+
+float OceanScale(Texture2D Rock, SamplerState RockSampler, float4 Area, float2 Position)
+{
+	const float Distance = Rock.SampleLevel(RockSampler, (Position + Area.xy) * Area.z + 0.5, 0).r;
+	return saturate(Distance * 0.5 / max(Area.w, 0.01));
+}
+
+float3 OceanOffset(Texture2D Waves, Texture2D Rock, SamplerState RockSampler, float4 Area, float2 Position, float Previous)
+{
+	const float Cell = max(OCEAN_FINEST_CELL, max(abs(Position.x), abs(Position.y)) / OCEAN_CELLS_TO_EDGE);
+	float3 Offset = 0;
+	for (int Index = 0; Index < OCEAN_WAVES; Index++)
+	{
+		const float4 Shape = Waves.Load(int3(Index, 0, 0));
+		const float4 State = Waves.Load(int3(Index, 1, 0));
+		const float Fade = saturate(State.w / (Cell * 4.0) - 1.0);
+		float Sin, Cos;
+		sincos(dot(Shape.xy, Position) * Shape.z + (Previous > 0.5 ? State.z : State.y), Sin, Cos);
+		Offset += float3(Shape.xy * (State.x * Cos), Shape.w * Sin) * Fade;
+	}
+	return Offset * OceanScale(Rock, RockSampler, Area, Position) * 100.0;
+}
+
+float3 OceanNormal(Texture2D Waves, Texture2D Rock, SamplerState RockSampler, float4 Area, float2 Position, out float Crest, out float Blur)
+{
+	const float Pixel = max(length(ddx(Position)), length(ddy(Position)));
+	const float Scale = OceanScale(Rock, RockSampler, Area, Position);
+	float3 Normal = float3(0, 0, 1);
+	float Height = 0;
+	float Lost = 0;
+	for (int Index = 0; Index < OCEAN_WAVES; Index++)
+	{
+		const float4 Shape = Waves.Load(int3(Index, 0, 0));
+		const float4 State = Waves.Load(int3(Index, 1, 0));
+		const float Fade = saturate(State.w / (Pixel * 4.0) - 0.5);
+		const float Steepness = Shape.w * Shape.z * Scale;
+		float Sin, Cos;
+		sincos(dot(Shape.xy, Position) * Shape.z + State.y, Sin, Cos);
+		Normal.xy -= Shape.xy * (Steepness * Cos * Fade);
+		Normal.z -= State.x * Shape.z * Scale * Sin * Fade;
+		Height += Shape.w * Sin;
+		Lost += Steepness * Steepness * (1.0 - Fade * Fade);
+	}
+	Crest = saturate(Height * Scale / max(Area.w, 0.01));
+	Blur = sqrt(Lost);
+	return normalize(Normal);
+}

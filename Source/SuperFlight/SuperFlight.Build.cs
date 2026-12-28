@@ -29,6 +29,7 @@ public class SuperFlight : ModuleRules
 
 		PublicIncludePaths.AddRange(new string[] {
 			"SuperFlight",
+			"SuperFlight/Ocean",
 			"SuperFlight/Planet",
 			"SuperFlight/Variant_Platforming",
 			"SuperFlight/Variant_Platforming/Animation",
