@@ -5,7 +5,6 @@
 
 namespace
 {
-	constexpr double MetersToUnits = 100.0;
 	constexpr double LookDistance = 3000.0;
 	constexpr double ShowTime = 1.0;
 

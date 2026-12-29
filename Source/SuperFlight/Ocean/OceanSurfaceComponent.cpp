@@ -1,6 +1,8 @@
 #include "OceanSurfaceComponent.h"
+#include "OceanBubbleComponent.h"
 #include "OceanMesh.h"
 #include "PlanetField.h"
+#include "SuperFlight.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -10,10 +12,15 @@
 
 namespace
 {
-	constexpr double MetersToUnits = 100.0;
 	constexpr int32 WaveRows = 5;
 	constexpr double RockMapSnap = 256.0;
 	constexpr double RockMapMove = 512.0;
+
+	FOceanSwell GetBubbleSwell(const AActor* Owner)
+	{
+		const UOceanBubbleComponent* Bubble = Owner ? Owner->FindComponentByClass<UOceanBubbleComponent>() : nullptr;
+		return Bubble ? Bubble->GetSwell() : FOceanSwell();
+	}
 }
 
 UOceanSurfaceComponent::UOceanSurfaceComponent()
@@ -85,7 +92,7 @@ void UOceanSurfaceComponent::UpdateSurface(const FVector2D& Viewer, const FVecto
 
 double UOceanSurfaceComponent::GetWaterHeight(const FVector2D& Position) const
 {
-	return Waves.GetHeight(Position, LastTime, [this](const FVector2D& At) { return GetShape(At); });
+	return Waves.GetHeight(Position, LastTime, [this](const FVector2D& At) { return GetShape(At); }) + GetBubbleSwell(GetOwner()).GetHeight(Position);
 }
 
 FOceanWaveShape UOceanSurfaceComponent::GetShape(const FVector2D& Position) const
@@ -156,6 +163,11 @@ void UOceanSurfaceComponent::SendWaves(const FVector2D& Origin, double Time)
 	{
 		Values[4][Group] = FOceanWaves::GetGroupSteepness(EOceanWaveGroup(Group));
 	}
+
+	const FOceanSwell Swell = GetBubbleSwell(GetOwner());
+	const FVector2D SwellCenter = Swell.Center - Origin;
+	Values[5] = FVector4f(SwellCenter.X, SwellCenter.Y, Swell.DomeHeight, Swell.DomeRadius);
+	Values[6] = FVector4f(Swell.RingRadius, Swell.RingWidth, Swell.RingHeight, FMath::Min(Swell.RingHeight, 1.0));
 
 	static_assert(FOceanSphere::MaxActive <= FOceanWaves::Num);
 	FVector4f* Balls = Pixels + FOceanWaves::Num * 3;

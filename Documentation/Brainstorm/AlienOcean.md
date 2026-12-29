@@ -1,6 +1,6 @@
 # Alien Ocean
 
-Three ways to build an ocean that is an intelligent being, not just water. The player should be able to read it from the air: is it calm, curious, angry? Has it noticed me?
+Four ways to build an ocean that is an intelligent being, not just water. The player should be able to read it from the air: is it calm, curious, angry? Has it noticed me?
 
 **Chosen direction:** options 1 and 2. See the [draft plan](../Specifications/AlienOcean.md).
 
@@ -8,21 +8,21 @@ These are ideas, not requirements. Nothing here is built or measured. Numbers ar
 
 ## Short version
 
-| | 1. Mood Sea | 2. Thinking Skin | 3. Living Body |
-|---|---|---|---|
-| **Idea** | The whole sea changes its waves, color and light with its mood | Patterns and ripples spread over the surface, react to the player and leave memories | The sea grows shapes: arches, columns, tendrils, copies of things |
-| **Technology** | Wave formulas in a material | Small simulation on the GPU, stored in textures | 3D shapes from distance functions (SDF), blended into the water |
-| **Feels intelligent because** | It has emotions | It notices, thinks and remembers | It acts and builds |
-| **Reacts to** | Global and regional values | Exact places and paths | Single events and targets |
-| **Alien look** | Medium | High | Very high |
-| **Frame cost** | Low | Low to medium | Medium to high near a shape |
-| **Work and risk** | Small | Medium | Large |
+| | 1. Mood Sea | 2. Thinking Skin | 3. Living Body | 4. Mirage |
+|---|---|---|---|---|
+| **Idea** | The whole sea changes its waves, color and light with its mood | Patterns and ripples spread over the surface, react to the player and leave memories | The sea grows shapes: arches, columns, tendrils, copies of things | The sea throws up one figure, freezes it for 5 seconds, then lets it fall |
+| **Technology** | Wave formulas in a material | Small simulation on the GPU, stored in textures | 3D shapes from distance functions (SDF), blended into the water | One marching cubes mesh, moved by a shader |
+| **Feels intelligent because** | It has emotions | It notices, thinks and remembers | It acts and builds | It shows you something |
+| **Reacts to** | Global and regional values | Exact places and paths | Single events and targets | The player's path |
+| **Alien look** | Medium | High | Very high | Very high |
+| **Frame cost** | Low | Low to medium | Medium to high near a shape | Low to medium, only during a mirage |
+| **Work and risk** | Small | Medium | Large | Medium |
 
-**Recommendation:** aim for option 2 as the main look, and start with option 1, because option 2 needs its mesh and material anyway. Add option 3 later for rare, big moments.
+**Recommendation:** aim for option 2 as the main look, and start with option 1, because option 2 needs its mesh and material anyway. Add option 4 or 3 later for rare, big moments. Option 4 is the cheaper one to try first.
 
 ## Starting point
 
-- The [prototype ocean](../../Source/SuperFlight/Planet/PlanetLandscape.cpp) is one flat plane that follows the player. Its waves only change the lighting, so the surface has no real height. All three options need a denser mesh: fine near the camera, coarse far away.
+- The [prototype ocean](../../Source/SuperFlight/Planet/PlanetLandscape.cpp) is one flat plane that follows the player. Its waves only change the lighting, so the surface has no real height. Options 1 to 3 need a denser mesh: fine near the camera, coarse far away.
 - Its material is created in code and works only in the editor. A packaged game needs a real material asset, which needs approval.
 - [Planet Landscape](PlanetLandscape.md#ocean) assumes a flat surface with no simulation. Option 2 or 3 would change that.
 
@@ -129,11 +129,53 @@ This is close to the ocean in Stanisław Lem's *Solaris*, which builds huge temp
 
 **First test:** one arch that rises over 10 seconds and sinks again. Is it fun to fly through while it moves?
 
+## Option 4: Mirage
+
+**Picture:** the sea ahead goes flat and silent. Water shoots up and becomes a giant figure, frozen in time, even the drops in the air. Five seconds later time returns, and it all falls down.
+
+This is a cheaper relative of option 3: the shape is built once and never changes. Only the rise and fall move.
+
+| Phase | Time | What you see |
+|---|---|---|
+| **Warning** | 2 s | The sea flattens and the eye ring of the [watching mood](../SourceOfTruth/Ocean.md#mood-spheres) appears |
+| **Rise** | 1.5 s | The water bulges, then shoots up into the figure |
+| **Freeze** | 5 s | Everything stops |
+| **Fall** | 3 to 4 s | The figure collapses and sends out a ring |
+
+**How it works**
+
+1. The figure is a distance field, like the terrain, with its base blended into sea level.
+2. Marching cubes builds the mesh once, in the background, during the warning. The [mesher](../../Source/SuperFlight/Planet/PlanetMesher.cpp) accepts only the planet's field now, so it needs a small change.
+3. A shader moves the vertices for the rise and fall. In the fall, parts drop at different times and holes open in the surface.
+4. It uses the ocean's colors, with small ripples sliding over the still shape. Spray hides the seam with the sea.
+
+**What it could show**
+
+- **A copy of a nearby arch.** Cheapest, because the shape data already exists.
+- **The player:** a 100 m flying figure in their last pose.
+- **A hand, face or creature.** Each needs a model converted into a distance field.
+- **A hint:** the shape of something hidden on the next island.
+
+**Good**
+
+- A strong, surprising moment for much less work than option 3.
+- No mesh rebuilding while it is visible.
+
+**Bad**
+
+- At 100 m/s the player travels 500 m during the freeze. The figure must rise far ahead, or the 5 seconds must start when the player is close.
+- With 2 m voxels, a 100 m figure is only 50 voxels tall: good for bold silhouettes, not for faces.
+- Water color depends on depth, so against the sky the figure may look like solid jelly.
+- A solid figure would feel unfair. Let the player fly through it, and let touching it start the fall early.
+- It must stay rare, perhaps one every few minutes, or it becomes scenery.
+
+**First test:** a 100 m copy of an arch, started by a console command. Do the freeze and the fall feel magical?
+
 ## Suggested order
 
 1. **Base:** denser mesh, the mind component and three moods (option 1).
 2. **Signature:** ripples, patterns and memory near the player (option 2).
-3. **Events:** one formation as an experiment (option 3).
+3. **Events:** one mirage (option 4), then one moving formation (option 3) if it works.
 
 Stop after any step if the ocean already feels alive.
 
@@ -147,7 +189,7 @@ Unreal 5.9 includes these, but the project does not enable them:
 | **WaterAdvanced** plugin | Experimental | Has shallow water simulation and FFT ocean patches. A reference for option 2 |
 | **Niagara Fluids** plugin | Beta | Fluid simulation, for splashes and small effects, not the whole sea |
 
-**FFT ocean** is the usual choice for realistic water. It is not one of the three because its strength is looking like Earth. It could replace the base waves later.
+**FFT ocean** is the usual choice for realistic water. It is not one of the options because its strength is looking like Earth. It could replace the base waves later.
 
 ## Risks for every option
 
@@ -160,7 +202,7 @@ Unreal 5.9 includes these, but the project does not enable them:
 
 ## Open questions
 
-- Can the player enter the ocean, or does touching it end the run? Option 3 depends on this most.
+- Can the player enter the ocean, or does touching it end the run? Options 3 and 4 depend on this most.
 - Is the ocean friendly, hostile, or impossible to understand?
 - Does it only react, or can it also change gameplay: wind, islands, portals?
 - Should it remember the player between sessions?

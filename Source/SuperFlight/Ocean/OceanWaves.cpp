@@ -30,7 +30,7 @@ namespace
 		{ EOceanWaveGroup::Ripple, 1.6, 2.75 }
 	};
 
-	constexpr double Gravity = 9.81;
+	constexpr double EarthGravity = 9.81;
 	constexpr double MaxSharpness = 0.9;
 
 	double GetGroupLength(EOceanWaveGroup Group)
@@ -96,7 +96,7 @@ FOceanWaves::FOceanWaves(double Speed)
 		Wave.Direction = FVector2D(FMath::Cos(Shape.Angle), FMath::Sin(Shape.Angle));
 		Wave.Length = Shape.Length;
 		Wave.WaveNumber = UE_DOUBLE_TWO_PI / Shape.Length;
-		Wave.Speed = FMath::Sqrt(Gravity * Wave.WaveNumber) * Speed;
+		Wave.Speed = FMath::Sqrt(EarthGravity * Wave.WaveNumber) * Speed;
 		Wave.Share = 0.5 * Shape.Length / GetGroupLength(Shape.Group);
 	}
 }

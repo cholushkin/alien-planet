@@ -1,0 +1,88 @@
+#pragma once
+
+// Based on "Gemmarium" by Jaenam, 2025-11-28, https://x.com/Jaenam97/status/1994387530024718563
+// License: CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/ (no commercial use, share changes under the same license).
+// Changed: ported to HLSL, placed in the world as a ball, orb moved into 3D, mirrored floor removed, black made transparent, opening and popping added.
+// This file is under the same license.
+
+#define GEMMARIUM_SCALE 5.66
+#define GEMMARIUM_CORE 5.0
+#define GEMMARIUM_FIRST_STEP 24
+#define GEMMARIUM_STEPS 100
+#define GEMMARIUM_OCTAVES 7
+
+float GemmariumDistance(float3 K, float Orb, float Time, int FirstOctave)
+{
+	const float Gems = sin(length(ceil(K.x * 8.0) + K));
+	if (K.y < -3.2)
+	{
+		return Gems;
+	}
+	float3 P = K * 0.5;
+	P.y += 0.9 * FirstOctave;
+	float Size = 0.01 * exp2(FirstOctave);
+	for (int Index = FirstOctave; Index < GEMMARIUM_OCTAVES; Index++)
+	{
+		P.y += 0.9 + abs(dot(sin(P.x + 2.0 * Time + P / Size), 0.2)) * Size;
+		Size *= 2.0;
+	}
+	return lerp(Gems, lerp(sin(length(P) - 0.2), Orb, 0.3 - Orb), smoothstep(5.5, 6.0, P.y));
+}
+
+float4 OceanGemmarium(float3 Local, float3 Ray, float Distance, float SceneRatio, float Age, float Shape, float Pop,
+	float3 SkyColor, float3 DeepColor, float Brightness)
+{
+	const float PixelAngle = max(length(ddx(Ray)), length(ddy(Ray)));
+	const float3 Start = (Local - Ray * Distance).xzy * GEMMARIUM_SCALE;
+	const float3 Dir = Ray.xzy;
+	const float Limit = Distance * SceneRatio * GEMMARIUM_SCALE;
+	const float Middle = -dot(Start, Dir);
+	const float3 Closest = Start + Dir * Middle;
+	const float Miss = dot(Closest, Closest);
+	const float Edge = GEMMARIUM_SCALE - sqrt(Miss);
+	const float Cover = saturate(Edge / max(fwidth(Edge) * 1.5, 1e-4));
+	const float Half = GEMMARIUM_SCALE * GEMMARIUM_SCALE - Miss;
+	if (Half <= 0.0)
+	{
+		return 0.0;
+	}
+	float Travel = max(Middle - sqrt(Half), 0.0);
+	const float End = min(Middle + sqrt(Half), Limit);
+	if (End <= Travel)
+	{
+		return 0.0;
+	}
+
+	const float2 Tear = BubbleTear(normalize((Start + Dir * Travel).xzy), Pop);
+	if (Tear.x <= 0.0)
+	{
+		return 0.0;
+	}
+
+	const float3 OrbPlace = float3(2.0 + 2.5 * sin(Age), 3.0 + sin(2.0 * Age) / 0.6, 0.0);
+	const float3 OrbCenter = OrbPlace * min(1.0, 4.3 / length(OrbPlace));
+	const float3 Aside = Start + Dir * max(dot(OrbCenter - Start, Dir), 0.0) - OrbCenter;
+	const float Orb = max(length(Aside) * 0.1, 0.002);
+
+	const float Turn = 0.785 * sin(Age * 0.5);
+	const int FirstOctave = clamp((int)floor(log2(max(Travel, 1.0) * PixelAngle * 50.0)), 0, 4);
+	const float4 Tint = float4(1.0, 2.0, 3.0, 1.0);
+	float3 Sum = 0.0;
+	LOOP
+	for (int Step = GEMMARIUM_FIRST_STEP; Step < GEMMARIUM_STEPS && Travel < End; Step++)
+	{
+		float3 K = Start + Dir * Travel;
+		K.xz = BubbleTurn(K.xz, Turn);
+		const float Found = max(GemmariumDistance(K, Orb, Age, FirstOctave), length(K) - GEMMARIUM_CORE);
+		const float Advance = 0.012 + 0.08 * abs(Found - Step / 150.0);
+		Travel += Advance;
+		Sum += max(sin(Tint.xyz + Step * 0.5) * 1.5 / Advance + Tint.xyz * 0.04 / Orb, -length(K * K));
+	}
+
+	const float3 Screen = tanh(Sum * Sum / 8e5);
+	const float3 Glow = pow(Screen, 2.2) * Brightness;
+	const float Solid = max(Screen.r, max(Screen.g, Screen.b));
+	const float4 Closed = float4(DeepColor * 0.3, 1.0) * 0.3;
+	const float4 Result = lerp(Closed, float4(Glow, Solid), Shape) + float4(Tear.y * SkyColor, 0.0);
+	return Result * Cover * Tear.x;
+}

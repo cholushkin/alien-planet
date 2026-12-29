@@ -1,0 +1,108 @@
+#pragma once
+
+#define CRYSTAL_STEPS 72
+#define CRYSTAL_OCTAVES 4
+#define CRYSTAL_THICKNESS 0.012
+#define CRYSTAL_CELLS 6.0
+
+float3 CrystalColor(float Phase)
+{
+	const float3 Wave = 0.5 + 0.5 * cos(Phase + float3(0.0, 1.4, 2.6));
+	return Wave * Wave;
+}
+
+float3 CrystalHash(float3 Cell)
+{
+	float3 P = frac(Cell * float3(0.1031, 0.1030, 0.0973));
+	P += dot(P, P.yxz + 33.33);
+	return frac((P.xxy + P.yxx) * P.zyx);
+}
+
+float3 CrystalClouds(float3 P, float Age)
+{
+	float3 Q = P * float3(2.6, 2.6, 4.2);
+	float Rate = 1.0;
+	for (int Index = 0; Index < CRYSTAL_OCTAVES; Index++)
+	{
+		Q += sin(Q.zxy * Rate + float3(0.5, -0.4, 0.3) * Age + Index * 1.9) * 0.75 / Rate;
+		Rate *= 1.9;
+	}
+	const float Sheet = Q.z + 0.6 * Q.x;
+	return float3(abs(sin(Sheet * 1.6)) * 0.16, Sheet * 0.9 + Q.y * 0.5, 0.9);
+}
+
+float3 CrystalGems(float3 P, float Age)
+{
+	float3 Q = P;
+	Q.xz = BubbleTurn(Q.xz, 0.5);
+	Q.yz = BubbleTurn(Q.yz, 0.4);
+	Q *= CRYSTAL_CELLS;
+	const float3 Cell = floor(Q);
+	const float3 Random = CrystalHash(Cell);
+	const float3 Half = 0.2 + 0.26 * Random + 0.04 * sin(Age * 0.8 + Random.zxy * 6.0);
+	const float3 Side = abs(Q - Cell - 0.5) - Half;
+	const float Box = length(max(Side, 0.0)) + min(max(Side.x, max(Side.y, Side.z)), 0.0);
+	return float3(abs(Box) / CRYSTAL_CELLS, Random.x * 5.0 + dot(Q, float3(0.5, 0.3, 0.7)), Box < 0.0 ? 9.0 : 0.6);
+}
+
+float4 OceanCrystal(float3 Local, float3 Ray, float Distance, float SceneRatio, float3 Sun, float Age, float Shape, float Pop,
+	float3 SkyColor, float3 DeepColor, float SunStrength, float Brightness, float Jitter)
+{
+	const float3 Start = Local - Ray * Distance;
+	const float Limit = Distance * SceneRatio;
+	const float Middle = -dot(Start, Ray);
+	const float3 Closest = Start + Ray * Middle;
+	const float Miss = dot(Closest, Closest);
+	const float Smooth = saturate((1.0 - sqrt(Miss)) / max(fwidth(sqrt(Miss)) * 1.5, 1e-4));
+	const float Half = sqrt(max(1.0 - Miss, 0.0));
+	const float Near = Middle - Half;
+	const float Far = Middle + Half;
+	const float Enter = max(Near, 0.0);
+	const float Leave = min(Far, Limit);
+	if (Leave <= Enter)
+	{
+		return 0.0;
+	}
+
+	const float Alive = Shape * saturate(1.0 - Pop * 2.0);
+	float3 Glow = 0.0;
+	float Clear = 1.0;
+	float Travel = Enter + Jitter * 0.05;
+	LOOP
+	for (int Step = 0; Step < CRYSTAL_STEPS && Travel < Leave && Clear > 0.03; Step++)
+	{
+		float3 P = Start + Ray * Travel;
+		P.xy = BubbleTurn(P.xy, Age * 0.12);
+		const float Level = P.z + 0.12 + 0.05 * sin(P.x * 5.0 + Age * 0.9) + 0.04 * sin(P.y * 6.0 - Age * 0.7);
+		const float Above = smoothstep(-0.05, 0.05, Level);
+		float3 Found = 0.0;
+		if (Above > 0.0)
+		{
+			Found += CrystalClouds(P, Age) * Above;
+		}
+		if (Above < 1.0)
+		{
+			Found += CrystalGems(P, Age) * (1.0 - Above);
+		}
+		const float Advance = CRYSTAL_THICKNESS + 0.5 * Found.x;
+		const float Closeness = CRYSTAL_THICKNESS / (Found.x + CRYSTAL_THICKNESS);
+		const float Light = Closeness * Closeness * Closeness * Advance / CRYSTAL_THICKNESS;
+		Glow += Clear * Light * CrystalColor(Found.y + 2.5 * (Travel - Near) + Age * 0.25);
+		Clear *= exp(-0.12 * Light - Found.z * Advance);
+		Travel += Advance;
+	}
+	Glow *= 0.2 * Brightness * Alive;
+
+	const float3 Orb = float3(0.35 * sin(Age * 0.5), 0.35 * cos(Age * 0.37), 0.4 + 0.12 * sin(Age * 0.9));
+	const float3 Aside = Start + Ray * clamp(dot(Orb - Start, Ray), Enter, Leave) - Orb;
+	Glow += SkyColor * float3(1.0, 0.75, 0.5) * Alive * 0.0016 * Brightness / (dot(Aside, Aside) + 0.0015);
+
+	const float Depth = 1.0 - exp(-(Leave - Enter) * 1.6);
+	const float Solid = 1.0 - (1.0 - Depth) * lerp(1.0, Clear, Alive);
+	float4 Result = float4(DeepColor * 0.25 * Depth + Glow, Solid) * saturate(1.0 - Pop * 1.5);
+	if (Near > 0.0 && Near < Limit)
+	{
+		Result = BubbleOver(BubbleFilm(Start + Ray * Near, Ray, Sun, Age, Pop, SkyColor, DeepColor, SunStrength), Result);
+	}
+	return Result * Smooth;
+}

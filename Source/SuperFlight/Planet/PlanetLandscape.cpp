@@ -1,4 +1,5 @@
 #include "PlanetLandscape.h"
+#include "OceanBubbleComponent.h"
 #include "OceanMindComponent.h"
 #include "OceanSurfaceComponent.h"
 #include "PlanetChunkComponent.h"
@@ -36,7 +37,6 @@
 
 namespace
 {
-	constexpr double MetersToUnits = 100.0;
 	constexpr int32 MaxLevel = 5;
 	constexpr double RootSize = 1024.0;
 	constexpr int32 MapResolution = 384;
@@ -122,6 +122,11 @@ void APlanetLandscape::BeginPlay()
 	}
 
 	Ocean->Start(Field);
+
+	UOceanBubbleComponent* Bubble = NewObject<UOceanBubbleComponent>(this, TEXT("OceanBubble"));
+	Bubble->SetupAttachment(RootComponent);
+	AddInstanceComponent(Bubble);
+	Bubble->RegisterComponent();
 
 	CreateMap();
 	DrawHandle = UDebugDrawService::Register(TEXT("Game"), FDebugDrawDelegate::CreateUObject(this, &APlanetLandscape::DrawInfo));

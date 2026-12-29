@@ -11,12 +11,19 @@ The ocean of the [planet prototype](../Brainstorm/PlanetLandscape.md#prototype):
 | `Ocean/OceanMesh` | Builds the surface mesh |
 | `Ocean/OceanSpheres` | Mood spheres and how they blend |
 | `Ocean/OceanMindComponent` | Owns the spheres and the console commands. Created by `APlanetLandscape` |
+| `Ocean/OceanBubble` | Timeline of the bubble: height, dome and ring at each moment |
+| `Ocean/OceanBubbleComponent` | Draws and moves the bubble, and owns its console command. Created by `APlanetLandscape` |
 | `Ocean/OceanSurfaceComponent` | Moves the mesh with the player and sends waves to the materials. Created by `APlanetLandscape` |
 | `Shaders/Ocean.ush` | The same wave formula for the GPU, plus surface normals and the glow of each mood |
+| `Shaders/OceanBubble.ush` | The soap bubble: skin, shape inside, and the pop of all kinds |
+| `Shaders/OceanCoral.ush` | The coral bubble. Based on [a shader by Otavio Good](https://www.shadertoy.com/view/Mlf3R4), license CC0 |
+| `Shaders/OceanCrystal.ush` | The crystal bubble. Our own code. It uses the skin and pop from `OceanBubble.ush` |
+| `Shaders/OceanGemmarium.ush` | The gemmarium bubble. Based on [Gemmarium by Jaenam](https://x.com/Jaenam97/status/1994387530024718563), license [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). **No commercial use: remove it or get permission before selling the game** |
 | `Content/Ocean/M_Ocean` | The sea from above. Single Layer Water |
 | `Content/Ocean/M_OceanBelow` | The sea from below. Used while the camera is underwater |
+| `Content/Ocean/M_OceanBubble` | All kinds of bubble. Unlit and translucent |
 
-Unreal maps the project's `Shaders/` folder to `/Project` when it starts. The materials include `/Project/Ocean.ush`. After changing that file, run the console command `recompileshaders changed`.
+Unreal maps the project's `Shaders/` folder to `/Project` when it starts. The materials include `/Project/Ocean.ush`. After changing that file, run `recompileshaders material M_Ocean` and the same for `M_OceanBelow`. For `OceanBubble.ush`, `OceanCoral.ush`, `OceanCrystal.ush` and `OceanGemmarium.ush`, use `M_OceanBubble`. `recompileshaders changed` does not notice these files.
 
 ## Mood spheres
 
@@ -51,6 +58,32 @@ These commands exist only while the planet is playing. New spheres appear where 
 
 Moods and spheres reach the shader in rows 3 to 5 of the wave texture. `SendWaves` writes them and `Ocean.ush` reads them. The blending is in both C++ and the shader. **Change both together.**
 
+## Bubble
+
+A first test of a rare event: a huge bubble rises from the sea, shows a strange moving shape and pops. For now only a console command starts it. There are four kinds, with the same timeline:
+
+- **Soap:** a clear rainbow bubble with a turning shape inside.
+- **Coral:** a smooth violet ball that bursts into swirling, coral-like blades, closes again and pops.
+- **Crystal:** a glowing crystal ball with rainbow clouds and a small light above, and glass cubes below.
+- **Gemmarium:** a clear ball with a moving light, clouds and long glassy gems. The darker a part is, the more transparent it is.
+
+| Phase | Time | What happens |
+|---|---|---|
+| **Warning** | 2 s | A watching sphere appears |
+| **Swell** | 2 s | The sea bulges into a 60 m dome |
+| **Rise** | 4 s | A bubble with a 100 m radius leaves the water and climbs to 250 m |
+| **Show** | 6 s | Soap: the shape inside turns and changes. Coral: the blades open and close. Crystal and gemmarium: the clouds flow and the inside turns |
+| **Pop** | 0.5 s | The skin tears open, and a ring runs over the sea for 8 s |
+
+- `SuperFlight.Ocean.Bubble coral 700 100` starts the coral 700 m ahead with a 100 m radius. Use `crystal` or `gemmarium` for those kinds, and `soap` or no name for the soap bubble. Without numbers: 1200 m, and the last radius used. If rock is in the way, it turns to the nearest direction with open water.
+- **Touching the bubble pops it early.** It has no collision.
+- Only one bubble exists at a time. A new command restarts it.
+- All kinds are calculated per pixel, so the sphere mesh is only a frame to draw in. They get no shadows or Lumen light from the world.
+- The coral opens at a fixed time, `CORAL_BLOOM_AGE` in `OceanCoral.ush`. **If the times above change, change it too.** Far away it uses fewer details, which keeps it cheap.
+- The dome and the ring are in columns 5 and 6 of row 2 of the wave texture. They are also part of `GetWaterHeight`. **Change both together.**
+- Sizes and times are on the `OceanBubble` component during Play; their defaults are in `OceanBubbleComponent.h`. Colors and brightness are parameters in `M_OceanBubble`; the rainbow colors of the crystal are in `OceanCrystal.ush`.
+- It does not follow a jump of a full lap around the planet.
+
 ## Performance
 
 GPU time of the water passes on an RTX 4080 SUPER, in a standalone 1600 × 900 window, measured on 2026-12-28:
@@ -63,6 +96,15 @@ GPU time of the water passes on an RTX 4080 SUPER, in a standalone 1600 × 900 w
 | 16 | 0.60 ms | 0.66 ms |
 
 The cost depends on the number of spheres, not on their size or overlap. On the CPU, updating 40 spheres takes about 0.5 µs, and one water height with 16 spheres about 2.3 µs.
+
+The bubble alone, measured on 2026-12-29 in a Play window in the editor, drawn at 1063 × 1216. Distances are from the camera to the center of a bubble with a 100 m radius. Each value is the median of 7 frames:
+
+| Kind | From 1200 m | From 400 m | From 115 m |
+|---|---|---|---|
+| Soap | 0.06 ms | 0.10 ms | 0.32 ms |
+| Coral, open | 0.13 ms | 0.46 ms | 1.22 ms |
+| Crystal | 0.07 ms | 0.15 ms | 0.51 ms |
+| Gemmarium | 0.12 ms | 0.39 ms | 1.47 ms |
 
 ## Waves
 

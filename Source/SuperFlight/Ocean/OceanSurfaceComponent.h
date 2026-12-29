@@ -24,6 +24,7 @@ public:
 	void Start(const TSharedPtr<const FPlanetField>& InField);
 	void UpdateSurface(const FVector2D& Viewer, const FVector& Camera, const TArray<FOceanSphere>& InSpheres);
 	double GetWaterHeight(const FVector2D& Position) const;
+	double GetRockDistance(const FVector2D& Position) const { return RockMap.Sample(Position); }
 	bool IsUnderwater() const { return bUnderwater; }
 	void DrawDebug(const FVector2D& Viewer) const;
 

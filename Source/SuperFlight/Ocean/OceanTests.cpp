@@ -1,3 +1,4 @@
+#include "OceanBubble.h"
 #include "OceanMesh.h"
 #include "OceanMindComponent.h"
 #include "OceanRockMap.h"
@@ -227,6 +228,36 @@ bool FOceanMeshTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("%d triangles"), Mesh.TriangleCount()));
 	TestEqual(TEXT("Open edges inside the surface"), Open, 0);
 	TestEqual(TEXT("Triangles facing down"), FacingDown, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOceanBubbleTest, "SuperFlight.Ocean.BubbleNeverJumps", OceanTestFlags)
+bool FOceanBubbleTest::RunTest(const FString& Parameters)
+{
+	constexpr double Step = 0.01;
+	const FOceanBubbleTimes Times;
+	const FOceanBubbleSize Size;
+	for (const double PopAge : { 2.5, 4.5, 6.0, 10.0, Times.GetPopAge() })
+	{
+		double FastestBubble = 0.0;
+		double FastestWater = 0.0;
+		FOceanBubbleState Last = FOceanBubbleState::Get(Times, Size, 0.0, PopAge);
+		TestFalse(TEXT("Hidden at the start"), Last.bVisible);
+		for (double Age = Step; Age < PopAge + 20.0; Age += Step)
+		{
+			const FOceanBubbleState State = FOceanBubbleState::Get(Times, Size, Age, PopAge);
+			FastestBubble = FMath::Max(FastestBubble, FMath::Abs(State.Height - Last.Height) / Step);
+			for (double X = 0.0; X < 800.0; X += 20.0)
+			{
+				FastestWater = FMath::Max(FastestWater, FMath::Abs(State.Swell.GetHeight(FVector2D(X, 0.0)) - Last.Swell.GetHeight(FVector2D(X, 0.0))) / Step);
+			}
+			Last = State;
+		}
+		TestTrue(TEXT("The bubble moves smoothly"), FastestBubble < 200.0);
+		TestTrue(TEXT("The water moves smoothly"), FastestWater < 60.0);
+		TestTrue(TEXT("The bubble ends"), Last.bFinished && !Last.bVisible);
+		TestEqual(TEXT("The sea is flat again"), Last.Swell.GetHeight(FVector2D::ZeroVector), 0.0);
+	}
 	return true;
 }
 

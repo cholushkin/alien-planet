@@ -1,0 +1,170 @@
+#pragma once
+
+// Based on a shader by Otavio Good, https://www.shadertoy.com/view/Mlf3R4, license CC0.
+
+#define CORAL_SCALE 5.5
+#define CORAL_CORE 4.0
+#define CORAL_OCTAVES 9
+#define CORAL_STEPS 160
+#define CORAL_SHADOW_STEPS 8
+#define CORAL_BLOOM_AGE 9.4
+
+float3 CoralTurnX(float3 V, float Angle)
+{
+	float Sin, Cos;
+	sincos(Angle, Sin, Cos);
+	return float3(V.x, Cos * V.y + Sin * V.z, -Sin * V.y + Cos * V.z);
+}
+
+float3 CoralTurnY(float3 V, float Angle)
+{
+	float Sin, Cos;
+	sincos(Angle, Sin, Cos);
+	return float3(Cos * V.x - Sin * V.z, V.y, Sin * V.x + Cos * V.z);
+}
+
+float3 CoralTurnZ(float3 V, float Angle)
+{
+	float Sin, Cos;
+	sincos(Angle, Sin, Cos);
+	return float3(Cos * V.x + Sin * V.y, -Sin * V.x + Cos * V.y, V.z);
+}
+
+float CoralHash(float3 P)
+{
+	return frac(sin(P.x + P.y * 37.0 + P.z * 521.0) * 110003.9);
+}
+
+float CoralNoise(float3 P)
+{
+	const float3 Cell = floor(P);
+	const float3 Part = smoothstep(0.0, 1.0, P - Cell);
+	const float2 E = float2(0.0, 1.0);
+	return lerp(
+		lerp(lerp(CoralHash(Cell), CoralHash(Cell + E.yxx), Part.x), lerp(CoralHash(Cell + E.xyx), CoralHash(Cell + E.yyx), Part.x), Part.y),
+		lerp(lerp(CoralHash(Cell + E.xxy), CoralHash(Cell + E.yxy), Part.x), lerp(CoralHash(Cell + E.xyy), CoralHash(Cell + E.yyy), Part.x), Part.y), Part.z);
+}
+
+float3 CoralWaves(float3 A, float Octaves)
+{
+	float3 Sum = 0.0;
+	float Rate = 1.0;
+	LOOP
+	for (int Index = 0; Index < CORAL_OCTAVES && Index < Octaves; Index++)
+	{
+		Sum += cos(A * Rate) * saturate(Octaves - Index) / Rate;
+		Rate *= 2.0;
+	}
+	return Sum;
+}
+
+float2 CoralDistance(float3 P, float Time, float Bloom, float Octaves)
+{
+	const float Radius = length(P);
+	P = CoralTurnY(P, P.y * 0.4 - cos(Time) * 0.4);
+	const float Bend = PI * 0.25;
+	const float Height = dot(CoralWaves(float3(CoralTurnY(P, P.z * Bend).x, CoralTurnZ(P, P.x * Bend).y, CoralTurnX(P, P.y * Bend).z), Octaves), 1.0);
+	return float2(Radius - CORAL_CORE - Height * Bloom, Height);
+}
+
+float4 OceanCoral(float3 Local, float3 Ray, float Distance, float SceneRatio, float3 Sun, float Age, float Shape, float Pop, float3 SkyColor, float3 DeepColor, float Brightness)
+{
+	const float PixelAngle = max(max(length(ddx(Ray)), length(ddy(Ray))), 1e-5);
+	const float Time = Age - CORAL_BLOOM_AGE;
+	const float Bloom = Shape * (0.25 + 0.35 * sin(Time));
+	const float3 Start = (Local - Ray * Distance).xzy * CORAL_SCALE;
+	const float3 Dir = Ray.xzy;
+	const float3 Light = Sun.xzy;
+	const float Limit = Distance * SceneRatio * CORAL_SCALE;
+
+	const float Bound = min(CORAL_CORE + 6.0 * abs(Bloom) + 0.05, 1.3 * CORAL_SCALE);
+	const float Middle = -dot(Start, Dir);
+	const float Half = Bound * Bound - dot(Start, Start) + Middle * Middle;
+	if (Half <= 0.0)
+	{
+		return 0.0;
+	}
+	float Travel = max(Middle - sqrt(Half), 0.0);
+	const float End = min(Middle + sqrt(Half), Limit);
+	const float Pixel = max(Travel, 1.0) * PixelAngle;
+	const float Octaves = clamp(log2(2.0 * PI / (3.0 * Pixel)), 3.0, CORAL_OCTAVES);
+	const float Precision = max(0.0075, Pixel * 0.5);
+	const float Stride = 1.0 / (1.0 + 1.7 * abs(Bloom) * Octaves);
+
+	float2 Found = 1.0;
+	float3 P = Start;
+	LOOP
+	for (int Step = 0; Step < CORAL_STEPS && Travel < End; Step++)
+	{
+		P = Start + Dir * Travel;
+		Found = CoralDistance(P, Time, Bloom, Octaves);
+		if (abs(Found.x) < Precision)
+		{
+			break;
+		}
+		Travel += Found.x * Stride;
+	}
+	if (Travel >= End || abs(Found.x) > 0.3)
+	{
+		return 0.0;
+	}
+
+	const float2 Tear = BubbleTear(normalize(P.xzy), Pop);
+	if (Tear.x <= 0.0)
+	{
+		return 0.0;
+	}
+
+	const float E = max(0.005, Pixel * 0.5);
+	const float3 Slope = float3(
+		Found.x - CoralDistance(P - float3(E, 0, 0), Time, Bloom, Octaves).x,
+		Found.x - CoralDistance(P - float3(0, E, 0), Time, Bloom, Octaves).x,
+		Found.x - CoralDistance(P - float3(0, 0, E), Time, Bloom, Octaves).x);
+	const float3 N = normalize(Slope);
+
+	const float Rough = min(Octaves, 5.0);
+	float Open = 1.0;
+	float Reach = 0.1;
+	for (int Near = 0; Near < 5; Near++)
+	{
+		Open *= saturate(CoralDistance(P + N * Reach, Time, Bloom, Rough).x / Reach);
+		Reach *= 2.0;
+	}
+	Open = max(0.15, pow(Open, 0.3));
+
+	float Lit = 1.0;
+	float Along = 0.2;
+	LOOP
+	for (int Ahead = 0; Ahead < CORAL_SHADOW_STEPS && Lit > 0.0; Ahead++)
+	{
+		Lit *= saturate(CoralDistance(P + Light * Along, Time, Bloom, Rough).x * 10.0);
+		Along *= 1.6;
+	}
+
+	const float3 Turned = CoralTurnY(P, P.y * 0.4 - cos(Time) * 0.4);
+	const float Grain = saturate((CoralNoise(Turned * 4.0) + CoralNoise(Turned * 8.0) + CoralNoise(Turned * 16.0) + CoralNoise(Turned * 32.0)) * 0.2375 + 0.05);
+	float3 Skin = float3(0.2, 0.3, 0.3) * Grain;
+	Skin += float3(0.99, 0.21, 0.213) * clamp(length(P) - CORAL_CORE, 0.0, 0.4);
+	Skin += float3(0.6, 12.6, 15.6) * saturate(length(Slope) * 0.005 / E - 0.01);
+	Skin -= float3(0.0, 0.3, 0.5) * saturate(-Found.y * (0.9 + 0.9 * sin(Time + 0.5)));
+	Skin = max(0.02, Skin);
+
+	const float3 SunColor = float3(258.0, 228.0, 170.0) / 3555.0;
+	float3 Lighting = SunColor * saturate(dot(Light, N)) * Lit * 14.0;
+	Lighting += float3(0.1, 0.35, 0.95) * (N.y * 0.5 + 0.5) * Open * 0.25;
+	Lighting += (0.5 - N.y * 0.5) * Open * 0.2;
+	float3 Color = Skin * Lighting;
+
+	const float Away = max(0.5 - 0.5 * dot(reflect(Dir, N), Light), 1e-4);
+	const float Shine = min(pow(0.015 / Away, 0.3) * 100.0 + 300.0 * exp(-Away * 12.0), 40000.0) * 0.0289;
+	Color += SunColor * SunColor * Shine * Lit * 9.0 * Skin.g;
+	Color *= Brightness;
+
+	const float Calm = 1.0 - saturate(abs(Bloom) * 8.0);
+	const float Rim = pow(1.0 - saturate(-dot(N, Dir)), 3.0);
+	const float3 Mirror = reflect(Dir, N);
+	const float3 Water = DeepColor + lerp(DeepColor, SkyColor, smoothstep(-0.25, 0.35, Mirror.y)) * (0.08 + 0.6 * Rim) + 4.0 * pow(saturate(dot(Mirror, Light)), 400.0);
+	Color = lerp(Color, Water, Calm);
+	Color += Tear.y * SkyColor;
+	return float4(Color, 1.0) * Tear.x;
+}

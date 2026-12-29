@@ -7,6 +7,8 @@
 #define OCEAN_VALUES 2
 #define OCEAN_BALLS 3
 #define OCEAN_TONES 4
+#define OCEAN_DOME 5
+#define OCEAN_RING 6
 
 struct FOceanMood
 {
@@ -50,6 +52,21 @@ FOceanMood OceanMood(Texture2D Waves, float2 Position)
 	return Mood;
 }
 
+float3 OceanSwell(Texture2D Waves, float2 Position, out float Ring)
+{
+	const float4 Dome = Waves.Load(int3(OCEAN_DOME, OCEAN_VALUES, 0));
+	const float4 Wave = Waves.Load(int3(OCEAN_RING, OCEAN_VALUES, 0));
+	const float2 Away = Position - Dome.xy;
+	const float Distance = length(Away);
+	const float DomeRest = max(0.0, 1.0 - Distance * Distance / max(Dome.w * Dome.w, 1.0));
+	const float Side = (Distance - Wave.x) / max(Wave.y, 1.0);
+	const float RingRest = max(0.0, 1.0 - Side * Side);
+	Ring = Wave.w * RingRest * RingRest;
+	const float2 Slope = Away * (-4.0 * Dome.z * DomeRest / max(Dome.w * Dome.w, 1.0))
+		+ Away / max(Distance, 0.01) * (-4.0 * Wave.z * Side * RingRest / max(Wave.y, 1.0));
+	return float3(Slope, Dome.z * DomeRest * DomeRest + Wave.z * RingRest * RingRest);
+}
+
 FOceanWaveShape OceanShape(Texture2D Waves, Texture2D Rock, SamplerState RockSampler, float4 Area, float2 Position, float3 Mood)
 {
 	const float4 Calm = Waves.Load(int3(0, OCEAN_VALUES, 0));
@@ -86,6 +103,8 @@ float3 OceanOffset(Texture2D Waves, Texture2D Rock, SamplerState RockSampler, fl
 		sincos(dot(Wave.xy, Position) * Wave.z + (Previous > 0.5 ? State.z : State.y), Sin, Cos);
 		Offset += Height * float3(Wave.xy * (Shape.Push * Cos), Sin);
 	}
+	float Ring;
+	Offset.z += OceanSwell(Waves, Position, Ring).z;
 	return Offset * 100.0;
 }
 
@@ -114,7 +133,9 @@ float3 OceanSurface(Texture2D Waves, Texture2D Rock, SamplerState RockSampler, f
 	Crest = saturate(Height / max(Shape.MaxHeight, 0.01));
 	Blur = sqrt(Lost);
 	Mood = Local.Values;
-	Eye = Local.Eye;
+	float Ring;
+	Normal.xy -= OceanSwell(Waves, Position, Ring).xy;
+	Eye = Local.Eye + Ring;
 	Pulse = Local.Pulse;
 	return normalize(Normal);
 }

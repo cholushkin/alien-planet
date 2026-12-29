@@ -1,0 +1,184 @@
+#pragma once
+
+#define BUBBLE_STEPS 56
+#define BUBBLE_FOLDS 4
+#define BUBBLE_SHAPE_RADIUS 0.66
+
+float2 BubbleTurn(float2 P, float Angle)
+{
+	float Sin, Cos;
+	sincos(Angle, Sin, Cos);
+	return float2(P.x * Cos - P.y * Sin, P.x * Sin + P.y * Cos);
+}
+
+float BubbleWobble(float3 N, float Age, float Amount)
+{
+	return Amount * (sin(N.x * 3.1 + Age * 1.7) + sin(N.y * 4.3 - Age * 2.1 + N.z * 2.0) + sin(N.z * 5.2 + Age * 1.3 + N.x * 1.5)) / 3.0;
+}
+
+float BubbleSwirl(float3 P, float Age)
+{
+	float Sum = 0.0;
+	float Weight = 0.5;
+	for (int Index = 0; Index < 4; Index++)
+	{
+		P += 0.7 * sin(P.yzx * 1.7 + Age * 0.35 + Index);
+		Sum += Weight * sin(P.x + P.y * 0.7 + P.z * 1.3);
+		P *= 1.9;
+		Weight *= 0.5;
+	}
+	return Sum;
+}
+
+float BubbleShapeDistance(float3 P, float Age, float Size)
+{
+	P /= Size;
+	P.xy = BubbleTurn(P.xy, Age * 0.45);
+	P.xz = BubbleTurn(P.xz, Age * 0.3);
+	float3 Q = P;
+	float Scale = 1.0;
+	for (int Index = 0; Index < BUBBLE_FOLDS; Index++)
+	{
+		Q = abs(Q) - float3(0.16, 0.1, 0.13) * (1.0 + 0.35 * sin(Age * 0.6 + Index * 1.3));
+		Q.xy = BubbleTurn(Q.xy, 0.6 + 0.35 * sin(Age * 0.37));
+		Q.yz = BubbleTurn(Q.yz, 0.4 + 0.45 * sin(Age * 0.29 + 1.0));
+		Q *= 1.35;
+		Scale *= 1.35;
+	}
+	const float2 Ring = float2(length(Q.xz) - 0.42, Q.y);
+	const float Knots = (length(Ring) - 0.075) / Scale;
+	const float Core = length(P) - 0.12 - 0.03 * sin(Age * 2.0);
+	const float Blend = saturate(0.5 + 0.5 * (Core - Knots) / 0.12);
+	const float Joined = lerp(Core, Knots, Blend) - 0.12 * Blend * (1.0 - Blend);
+	return max(Joined, length(P) - BUBBLE_SHAPE_RADIUS) * Size;
+}
+
+float3 BubbleRainbow(float Thickness, float CosTheta)
+{
+	const float3 Phase = 4.0 * PI * 1.33 * Thickness * sqrt(1.0 - (1.0 - CosTheta * CosTheta) / 1.77) / float3(650.0, 532.0, 450.0);
+	return 0.5 - 0.5 * cos(Phase);
+}
+
+float4 BubbleOver(float4 Front, float4 Back)
+{
+	return Front + Back * (1.0 - Front.a);
+}
+
+float2 BubbleTear(float3 N, float Pop)
+{
+	if (Pop <= 0.0)
+	{
+		return float2(1.0, 0.0);
+	}
+	const float3 Tear = normalize(float3(0.35, -0.4, 0.85));
+	const float Edge = acos(clamp(dot(N, Tear), -1.0, 1.0)) + 0.35 * BubbleSwirl(N * 5.0, 0.0) - Pop * 4.0 + 0.5 * (1.0 - Pop);
+	return float2(smoothstep(0.0, 0.03, Edge), 3.0 * exp(-abs(Edge) * 14.0));
+}
+
+float4 BubbleFilm(float3 P, float3 Ray, float3 Sun, float Age, float Pop, float3 SkyColor, float3 DeepColor, float SunStrength)
+{
+	const float3 N = normalize(P);
+	const float Facing = abs(dot(N, Ray));
+	const float Swirl = BubbleSwirl(N * 2.2, Age);
+	const float Fresnel = pow(1.0 - Facing, 3.0);
+	const float Thickness = 420.0 - 170.0 * N.z + 190.0 * Swirl;
+	const float3 Mirror = reflect(Ray, dot(N, Ray) < 0.0 ? N : -N);
+	const float3 Around = lerp(DeepColor, SkyColor, smoothstep(-0.25, 0.35, Mirror.z));
+	const float3 Rainbow = BubbleRainbow(Thickness, Facing);
+
+	float3 Color = Around * Rainbow * (0.16 + 1.5 * Fresnel);
+	const float Glint = saturate(dot(Mirror, Sun));
+	Color += SunStrength * (pow(Glint, 900.0) + 0.02 * pow(Glint, 30.0));
+	float Alpha = saturate(0.05 + 0.6 * Fresnel);
+
+	const float2 Tear = BubbleTear(N, Pop);
+	Color += Tear.y * SkyColor;
+	return float4(Color, Alpha) * Tear.x;
+}
+
+float4 OceanBubble(float3 Local, float3 Ray, float Distance, float SceneRatio, float3 Sun, float Age, float Shape, float Pop,
+	float3 SkyColor, float3 DeepColor, float3 ShapeColor, float3 CoreColor, float SunStrength, float Wobble, float Haze)
+{
+	const float3 Start = Local - Ray * Distance;
+	const float Limit = Distance * SceneRatio;
+	const float Middle = -dot(Start, Ray);
+	const float3 Closest = Start + Ray * Middle;
+	const float Miss = dot(Closest, Closest);
+	const float Grow = 1.0 + 0.06 * Pop;
+
+	float NearHalf = sqrt(max(1.0 - Miss, 0.0));
+	float FarHalf = NearHalf;
+	float NearSize = 1.0;
+	float FarSize = 1.0;
+	for (int Pass = 0; Pass < 3; Pass++)
+	{
+		NearSize = Grow + BubbleWobble(normalize(Closest - Ray * NearHalf), Age, Wobble);
+		FarSize = Grow + BubbleWobble(normalize(Closest + Ray * FarHalf), Age, Wobble);
+		NearHalf = sqrt(max(NearSize * NearSize - Miss, 0.0));
+		FarHalf = sqrt(max(FarSize * FarSize - Miss, 0.0));
+	}
+	if (NearSize * NearSize <= Miss)
+	{
+		return 0.0;
+	}
+	const float Near = Middle - NearHalf;
+	const float Far = Middle + FarHalf;
+	const float Enter = max(Near, 0.0);
+	const float Leave = min(Far, Limit);
+	if (Leave <= Enter)
+	{
+		return 0.0;
+	}
+	const float Smooth = saturate((sqrt(Miss) - NearSize) / -max(fwidth(sqrt(Miss)) * 1.5, 1e-4));
+
+	float4 Result = 0.0;
+	if (Near > 0.0 && Near < Limit)
+	{
+		Result = BubbleFilm(Start + Ray * Near, Ray, Sun, Age, Pop, SkyColor, DeepColor, SunStrength);
+	}
+
+	const float Alive = Shape * saturate(1.0 - Pop * 2.0);
+	float3 Glow = 0.0;
+	float4 Body = 0.0;
+	const float ShapeHalf = BUBBLE_SHAPE_RADIUS * BUBBLE_SHAPE_RADIUS * Alive * Alive - Miss;
+	if (Alive > 0.02 && ShapeHalf > 0.0)
+	{
+		float Travel = max(Middle - sqrt(ShapeHalf), 0.0);
+		const float End = min(Middle + sqrt(ShapeHalf), Limit);
+		const float Precision = max(0.0008, Travel * 0.0006);
+		float Closeness = 0.0;
+		LOOP
+		for (int Step = 0; Step < BUBBLE_STEPS && Travel < End; Step++)
+		{
+			const float3 P = Start + Ray * Travel;
+			const float D = BubbleShapeDistance(P, Age, Alive);
+			if (D < Precision)
+			{
+				const float2 E = float2(1.0, -1.0) * Precision;
+				const float3 N = normalize(E.xyy * BubbleShapeDistance(P + E.xyy, Age, Alive) + E.yyx * BubbleShapeDistance(P + E.yyx, Age, Alive)
+					+ E.yxy * BubbleShapeDistance(P + E.yxy, Age, Alive) + E.xxx * BubbleShapeDistance(P + E.xxx, Age, Alive));
+				const float Rim = pow(1.0 - saturate(-dot(N, Ray)), 2.5);
+				const float Heart = exp(-dot(P, P) * 14.0 / (Alive * Alive));
+				float3 Color = ShapeColor * (0.12 + 0.5 * saturate(dot(N, Sun)) + 0.15 * saturate(N.z));
+				Color += Rim * SkyColor * BubbleRainbow(380.0 + 260.0 * length(P) / Alive, saturate(-dot(N, Ray)));
+				Color += 0.5 * CoreColor * Heart;
+				Body = float4(Color, 1.0);
+				break;
+			}
+			Closeness += exp(-D * 26.0 / Alive) * D;
+			Travel += max(D * 0.75, Precision);
+		}
+		Glow = CoreColor * min(Closeness, 1.0) * 0.12;
+	}
+	Result = BubbleOver(Result, float4(Glow, 0.0));
+	Result = BubbleOver(Result, Body);
+
+	const float Mist = (1.0 - exp(-(Leave - Enter) * Haze)) * (1.0 - Pop);
+	Result = BubbleOver(Result, float4(DeepColor * Mist, Mist));
+
+	if (Far < Limit)
+	{
+		Result = BubbleOver(Result, 0.6 * BubbleFilm(Start + Ray * Far, Ray, Sun, Age, Pop, SkyColor, DeepColor, SunStrength));
+	}
+	return Result * Smooth;
+}
