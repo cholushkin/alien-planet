@@ -1,7 +1,7 @@
 #include "OceanSurfaceComponent.h"
 #include "OceanBubbleComponent.h"
 #include "OceanMesh.h"
-#include "PlanetField.h"
+#include "PlanetTerrain.h"
 #include "SuperFlight.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Texture2D.h"
@@ -40,9 +40,9 @@ UOceanSurfaceComponent::UOceanSurfaceComponent()
 	bAffectDistanceFieldLighting = false;
 }
 
-void UOceanSurfaceComponent::Start(const TSharedPtr<const FPlanetField>& InField)
+void UOceanSurfaceComponent::Start(const TSharedRef<const FPlanetTerrain>& InTerrain)
 {
-	Field = InField;
+	Terrain = InTerrain;
 	SetMesh(OceanMesh::Build(FOceanWaves::FinestCell, MetersToUnits));
 
 	WaveTexture = UTexture2D::CreateTransient(FOceanWaves::Num, WaveRows, PF_A32B32G32R32F);
@@ -58,6 +58,13 @@ void UOceanSurfaceComponent::Start(const TSharedPtr<const FPlanetField>& InField
 		Below->SetTextureParameterValue(TEXT("Waves"), WaveTexture);
 	}
 	SetMaterial(0, Surface);
+}
+
+void UOceanSurfaceComponent::SetTerrain(const TSharedRef<const FPlanetTerrain>& InTerrain)
+{
+	Terrain = InTerrain;
+	RockMapTask = {};
+	bRockMapOutdated = true;
 }
 
 FBoxSphereBounds UOceanSurfaceComponent::CalcBounds(const FTransform& LocalToWorld) const
@@ -106,7 +113,9 @@ void UOceanSurfaceComponent::UpdateRockMap(const FVector2D& Viewer)
 	const double Distance = RockMap.Distances.IsEmpty() ? TNumericLimits<double>::Max() : (Viewer - RockMap.Center).GetAbsMax();
 	if (Distance > FOceanRockMap::Size * 0.5)
 	{
-		UseRockMap(FOceanRockMap::Build(*Field, Center));
+		RockMapTask = {};
+		bRockMapOutdated = false;
+		UseRockMap(FOceanRockMap::Build(*Terrain, Center));
 		return;
 	}
 	if (RockMapTask.IsValid())
@@ -118,9 +127,10 @@ void UOceanSurfaceComponent::UpdateRockMap(const FVector2D& Viewer)
 		}
 		return;
 	}
-	if (Distance > RockMapMove)
+	if (bRockMapOutdated || Distance > RockMapMove)
 	{
-		RockMapTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Field = Field, Center] { return FOceanRockMap::Build(*Field, Center); }, UE::Tasks::ETaskPriority::BackgroundNormal);
+		bRockMapOutdated = false;
+		RockMapTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Terrain = Terrain, Center] { return FOceanRockMap::Build(*Terrain, Center); }, UE::Tasks::ETaskPriority::BackgroundNormal);
 	}
 }
 

@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 
-class FPlanetField;
+class FPlanetTerrain;
 
 struct FOceanRockMap
 {
@@ -13,6 +13,6 @@ struct FOceanRockMap
 	FVector2D Center = FVector2D::ZeroVector;
 	TArray<FFloat16> Distances;
 
-	static FOceanRockMap Build(const FPlanetField& Field, const FVector2D& Center);
+	static FOceanRockMap Build(const FPlanetTerrain& Terrain, const FVector2D& Center);
 	double Sample(const FVector2D& Position) const;
 };

@@ -1,9 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "HAL/IConsoleManager.h"
-#include "UObject/Object.h"
-#include "UObject/SoftObjectPath.h"
+#include "IslandPreset.h"
+#include "Materials/MaterialInterface.h"
 #include "PlanetSettings.generated.h"
 
 UCLASS(Config=Planet, DefaultConfig)
@@ -13,7 +12,6 @@ class UPlanetSettings : public UObject
 
 public:
 	static const UPlanetSettings& Reload();
-	void ApplyDebugDefaults() const;
 
 	UPROPERTY(Config)
 	bool bStartOnPlay = true;
@@ -22,53 +20,17 @@ public:
 	FSoftObjectPath StartFromMap = FSoftObjectPath(TEXT("/Game/ThirdPerson/Lvl_ThirdPerson.Lvl_ThirdPerson"));
 
 	UPROPERTY(Config)
-	bool bRandomStartIsland = false;
+	TSoftObjectPtr<UIslandPreset> IslandPreset = TSoftObjectPtr<UIslandPreset>(FSoftObjectPath(TEXT("/Game/Planet/IP_Default.IP_Default")));
 
 	UPROPERTY(Config)
-	int32 StartColumn = 1;
+	int32 IslandSeed = 1;
 
 	UPROPERTY(Config)
-	int32 StartRow = 1;
+	TSoftObjectPtr<UMaterialInterface> TerrainMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Planet/M_Terrain.M_Terrain")));
 
 	UPROPERTY(Config)
-	bool bInfo = true;
+	float VoxelSize = 4.f;
 
 	UPROPERTY(Config)
-	bool bMap = true;
-
-	UPROPERTY(Config)
-	bool bChunks = false;
-
-	UPROPERTY(Config)
-	bool bChunkLabels = false;
-
-	UPROPERTY(Config)
-	int32 ChunkLevel = -1;
-
-	UPROPERTY(Config)
-	float ChunkDistance = 1000.f;
-
-	UPROPERTY(Config)
-	bool bCollision = false;
-
-	UPROPERTY(Config)
-	bool bHexagons = false;
-
-	UPROPERTY(Config)
-	bool bPlanetEdges = false;
+	float ApplyTimePerFrame = 2.f;
 };
-
-namespace PlanetDebug
-{
-	extern TAutoConsoleVariable<bool> Info;
-	extern TAutoConsoleVariable<bool> Map;
-	extern TAutoConsoleVariable<bool> Chunks;
-	extern TAutoConsoleVariable<bool> ChunkLabels;
-	extern TAutoConsoleVariable<int32> ChunkLevel;
-	extern TAutoConsoleVariable<float> ChunkDistance;
-	extern TAutoConsoleVariable<bool> Collision;
-	extern TAutoConsoleVariable<bool> Hexagons;
-	extern TAutoConsoleVariable<bool> PlanetEdges;
-	extern TAutoConsoleVariable<bool> Ocean;
-	extern TAutoConsoleVariable<bool> FreezeStreaming;
-}

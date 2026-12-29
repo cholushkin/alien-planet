@@ -1,5 +1,7 @@
-#include "PlanetField.h"
-#include "PlanetMesher.h"
+#include "IslandDefinition.h"
+#include "IslandPreset.h"
+#include "PlanetTerrain.h"
+#include "TerrainMesher.h"
 #include "Math/RandomStream.h"
 #include "Misc/AutomationTest.h"
 
@@ -8,177 +10,157 @@
 namespace
 {
 	constexpr EAutomationTestFlags PlanetTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter;
-}
+	constexpr double TestVoxel = 4.0;
+	constexpr double TestChunk = TestVoxel * TerrainMesher::ChunkVoxels;
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlanetWrapTest, "SuperFlight.Planet.FieldWraps", PlanetTestFlags)
-bool FPlanetWrapTest::RunTest(const FString& Parameters)
-{
-	for (const FIntPoint Layout : { FIntPoint(12, 14), FIntPoint(2, 2), FIntPoint(3, 4) })
+	template <typename... ModifierTypes>
+	FPlanetTerrain MakeTerrain(uint32 Seed)
 	{
-		const FPlanetField Field(1, Layout.X, Layout.Y);
-		const FVector2D Size = Field.GetSize();
+		UIslandPreset* Preset = NewObject<UIslandPreset>();
+		Preset->Generation.Modifiers.Reset();
+		(Preset->Generation.Modifiers.Add(TInstancedStruct<FIslandModifier>::Make<ModifierTypes>()), ...);
+		return FPlanetTerrain(1, Preset->CreateIsland(Seed));
+	}
+
+	FPlanetTerrain MakeDefaultTerrain(uint32 Seed)
+	{
+		return FPlanetTerrain(1, GetDefault<UIslandPreset>()->CreateIsland(Seed));
+	}
+
+	int32 CountDifferences(const FPlanetTerrain& A, const FPlanetTerrain& B, double MinDistance, double MaxDistance)
+	{
 		FRandomStream Random(7);
 		int32 Different = 0;
-		int32 NearSurface = 0;
 		for (int32 Index = 0; Index < 20000; ++Index)
 		{
-			FVector Position(Random.RandRange(0, int32(Size.X) - 1), Random.RandRange(0, int32(Size.Y) - 1), Random.RandRange(-200, 600));
-			if (Index % 4 == 0)
-			{
-				Position.X = Random.RandRange(-40, 40);
-			}
-			if (Index % 4 == 1)
-			{
-				Position.Y = Random.RandRange(-40, 40);
-			}
-			const float Value = Field.Sample(Position);
-			NearSurface += FMath::Abs(Value) < 20.f;
-			for (const FVector2D Shift : { FVector2D(Size.X, 0.0), FVector2D(0.0, Size.Y), FVector2D(-3.0 * Size.X, 2.0 * Size.Y) })
-			{
-				Different += Field.Sample(Position + FVector(Shift, 0.0)) != Value;
-			}
+			const double Angle = Random.FRandRange(0.0, UE_DOUBLE_TWO_PI);
+			const double Distance = Random.FRandRange(MinDistance, MaxDistance);
+			const FVector Position(FMath::Cos(Angle) * Distance, FMath::Sin(Angle) * Distance, Random.FRandRange(-190.0, 600.0));
+			Different += A.Sample(Position) != B.Sample(Position);
 		}
-		TestEqual(FString::Printf(TEXT("%dx%d: samples that differ after a full lap"), Layout.X, Layout.Y), Different, 0);
-		TestTrue(TEXT("Samples include surface"), NearSurface > 500);
+		return Different;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlanetSeedTest, "SuperFlight.Planet.SeedDecidesIsland", PlanetTestFlags)
+bool FPlanetSeedTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("Differences between two islands with the same seed"), CountDifferences(MakeDefaultTerrain(5), MakeDefaultTerrain(5), 0.0, 1500.0), 0);
+	TestTrue(TEXT("Another seed makes another island"), CountDifferences(MakeDefaultTerrain(5), MakeDefaultTerrain(6), 0.0, 700.0) > 10000);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlanetReachTest, "SuperFlight.Planet.IslandEndsAtReach", PlanetTestFlags)
+bool FPlanetReachTest::RunTest(const FString& Parameters)
+{
+	const FPlanetTerrain Empty(1, nullptr);
+	for (uint32 Seed = 1; Seed <= 10; ++Seed)
+	{
+		TestEqual(TEXT("Places outside the reach that the island changes"), CountDifferences(MakeDefaultTerrain(Seed), Empty, FIslandDefinition::Reach + 0.01, 2000.0), 0);
 	}
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlanetSeamContinuityTest, "SuperFlight.Planet.NoStepAtSeam", PlanetTestFlags)
-bool FPlanetSeamContinuityTest::RunTest(const FString& Parameters)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlanetModifierTest, "SuperFlight.Planet.ModifiersAreIndependent", PlanetTestFlags)
+bool FPlanetModifierTest::RunTest(const FString& Parameters)
 {
-	const FPlanetField Field(1, 12, 14);
-	const FVector2D Size = Field.GetSize();
-	auto LargestStep = [&](double SeamX, double SeamY, bool bAlongX)
+	const FPlanetTerrain Base = MakeTerrain<FIslandBase>(3);
+	TestTrue(TEXT("Base adds land"), CountDifferences(Base, FPlanetTerrain(1, nullptr), 0.0, 700.0) > 1000);
+	TestTrue(TEXT("Overhangs change the island"), CountDifferences(Base, MakeTerrain<FIslandBase, FIslandOverhangs>(3), 0.0, 700.0) > 100);
+	TestTrue(TEXT("Caves change the island"), CountDifferences(Base, MakeTerrain<FIslandBase, FIslandCaves>(3), 0.0, 700.0) > 100);
+	TestTrue(TEXT("Arches change the island"), CountDifferences(Base, MakeTerrain<FIslandBase, FIslandArches>(3), 0.0, 700.0) > 100);
+	TestTrue(TEXT("Spires change the island"), CountDifferences(Base, MakeTerrain<FIslandBase, FIslandSpires>(3), 0.0, 700.0) > 100);
+	TestTrue(TEXT("Floating formations change the island"), CountDifferences(Base, MakeTerrain<FIslandBase, FIslandFloatingRocks>(3), 0.0, 700.0) > 100);
+
+	const FPlanetTerrain Spires = MakeTerrain<FIslandSpires>(3);
+	const FPlanetTerrain More = MakeTerrain<FIslandArches, FIslandSpires>(3);
+	FRandomStream Random(4);
+	int32 Lost = 0;
+	int32 Rock = 0;
+	for (int32 Index = 0; Index < 50000; ++Index)
 	{
-		float Largest = 0.f;
-		for (int32 Along = 0; Along < 9000; Along += 3)
+		const FVector Position(Random.FRandRange(-700.0, 700.0), Random.FRandRange(-700.0, 700.0), Random.FRandRange(0.0, 300.0));
+		if (Spires.Sample(Position) < 0.f)
 		{
-			for (int32 Z = -180; Z < 500; Z += 40)
-			{
-				const FVector A = bAlongX ? FVector(SeamX - 0.05, Along, Z) : FVector(Along, SeamY - 0.05, Z);
-				const FVector B = bAlongX ? FVector(SeamX + 0.05, Along, Z) : FVector(Along, SeamY + 0.05, Z);
-				Largest = FMath::Max(Largest, FMath::Abs(Field.Sample(A) - Field.Sample(B)));
-			}
+			++Rock;
+			Lost += More.Sample(Position) >= 0.f;
 		}
-		return Largest;
-	};
-	const float SeamX = LargestStep(Size.X, 0.0, true);
-	const float SeamY = LargestStep(0.0, Size.Y, false);
-	AddInfo(FString::Printf(TEXT("Largest change over 10 cm: X seam %.3f, Y seam %.3f"), SeamX, SeamY));
-	TestTrue(TEXT("X seam is continuous"), SeamX < 1.f);
-	TestTrue(TEXT("Y seam is continuous"), SeamY < 1.f);
+	}
+	TestTrue(TEXT("Spires were found"), Rock > 100);
+	TestEqual(TEXT("Places where spires moved after adding arches"), Lost, 0);
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlanetChunkSeamTest, "SuperFlight.Planet.ChunksMatchAtSeam", PlanetTestFlags)
-bool FPlanetChunkSeamTest::RunTest(const FString& Parameters)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlanetChunkBorderTest, "SuperFlight.Planet.ChunksMatch", PlanetTestFlags)
+bool FPlanetChunkBorderTest::RunTest(const FString& Parameters)
 {
-	const FPlanetField Field(1, 12, 14);
-	const FVector2D Size = Field.GetSize();
+	const FPlanetTerrain Terrain = MakeDefaultTerrain(1);
+	auto BorderVertices = [](const FTerrainMesh& Mesh, int32 Axis, double Plane)
+	{
+		TSet<FVector> Result;
+		for (FVector Position : Mesh.Positions)
+		{
+			if (Position[Axis] == Plane)
+			{
+				Position[Axis] = 0.0;
+				Result.Add(Position);
+			}
+		}
+		return Result;
+	};
+
 	int32 Shared = 0;
 	int32 Missing = 0;
 	int32 WrongWinding = 0;
 	int32 Triangles = 0;
 	int32 Rejected = 0;
-
-	auto BorderVertices = [](const FPlanetMeshData& Mesh, int32 Axis, double Plane)
+	for (int32 Index = 0; Index < 48; ++Index)
 	{
-		TSet<FVector> Result;
-		for (int32 Index = 0; Index < Mesh.SkirtStart; ++Index)
+		const FVector Origin = FVector(Index % 6 - 3, (Index / 6) % 4 - 2, Index / 24 - 1) * TestChunk;
+		const FTerrainMesh Mesh = TerrainMesher::Build(Terrain, Origin, TestVoxel);
+		for (int32 Axis = 0; Axis < 3; ++Axis)
 		{
-			for (int32 Corner = 0; Corner < 3; ++Corner)
-			{
-				FVector Position = Mesh.Positions[Mesh.Triangles[Index][Corner]];
-				if (Position[Axis] == Plane)
-				{
-					Position[Axis] = 0.0;
-					Result.Add(Position);
-				}
-			}
+			FVector Next = Origin;
+			Next[Axis] += TestChunk;
+			const TSet<FVector> A = BorderVertices(Mesh, Axis, TestChunk);
+			const TSet<FVector> B = BorderVertices(TerrainMesher::Build(Terrain, Next, TestVoxel), Axis, 0.0);
+			Shared += A.Intersect(B).Num();
+			Missing += A.Difference(B).Num() + B.Difference(A).Num();
 		}
-		return Result;
-	};
-	auto Compare = [&](const FVector& Before, const FVector& After, int32 Axis, double ChunkSize)
-	{
-		const FPlanetMeshData A = PlanetMesher::Build(Field, Before, ChunkSize);
-		const FPlanetMeshData B = PlanetMesher::Build(Field, After, ChunkSize);
-		const TSet<FVector> VerticesA = BorderVertices(A, Axis, ChunkSize);
-		const TSet<FVector> VerticesB = BorderVertices(B, Axis, 0.0);
-		Shared += VerticesA.Intersect(VerticesB).Num();
-		Missing += VerticesA.Difference(VerticesB).Num() + VerticesB.Difference(VerticesA).Num();
-
-		for (int32 Index = 0; Index < A.SkirtStart; ++Index)
+		for (const FIntVector& T : Mesh.Triangles)
 		{
-			const FIntVector T = A.Triangles[Index];
-			const FVector Cross = (A.Positions[T.Z] - A.Positions[T.X]) ^ (A.Positions[T.Y] - A.Positions[T.X]);
-			const FVector Normal(A.Normals[T.X] + A.Normals[T.Y] + A.Normals[T.Z]);
-			WrongWinding += Cross.Size() > 0.01 * FMath::Square(ChunkSize / 32.0) && (Cross.GetSafeNormal() | Normal.GetSafeNormal()) < -0.3;
+			const FVector Cross = (Mesh.Positions[T.Z] - Mesh.Positions[T.X]) ^ (Mesh.Positions[T.Y] - Mesh.Positions[T.X]);
+			const FVector Normal(Mesh.Normals[T.X] + Mesh.Normals[T.Y] + Mesh.Normals[T.Z]);
+			WrongWinding += Cross.Size() > 0.01 * FMath::Square(TestVoxel) && (Cross.GetSafeNormal() | Normal.GetSafeNormal()) < -0.3;
 		}
-		Triangles += A.SkirtStart;
-		Rejected += A.Triangles.Num() - PlanetMesher::ToDynamicMesh(A, 100.0).TriangleCount();
-	};
-
-	for (double ChunkSize = 32.0; ChunkSize <= 1024.0; ChunkSize *= 2.0)
-	{
-		const double BaseZ = ChunkSize >= 256.0 ? -ChunkSize : -128.0;
-		for (int32 Index = 0; Index < 12; ++Index)
-		{
-			const double Along = Index * 1024.0;
-			Compare(FVector(Size.X - ChunkSize, Along, BaseZ), FVector(0.0, Along, BaseZ), 0, ChunkSize);
-			Compare(FVector(Along, Size.Y - ChunkSize, BaseZ), FVector(Along, 0.0, BaseZ), 1, ChunkSize);
-		}
+		Triangles += Mesh.Triangles.Num();
+		Rejected += Mesh.Triangles.Num() - TerrainMesher::ToDynamicMesh(Mesh, 100.0).TriangleCount();
 	}
-	const FVector2D Center = Field.GetHexCenter(1, 0);
-	for (int32 Index = 0; Index < 16; ++Index)
-	{
-		const FVector Before(Center.X + Index * 32.0 - 256.0, Size.Y - 32.0, 32.0 * (Index % 6));
-		Compare(Before, FVector(Before.X, 0.0, Before.Z), 1, 32.0);
-	}
-
-	AddInfo(FString::Printf(TEXT("Shared border vertices %d, missing %d, facing against their normals %d of %d, rejected triangles %d"), Shared, Missing, WrongWinding, Triangles, Rejected));
-	TestTrue(TEXT("Seam has geometry"), Shared > 1000);
+	AddInfo(FString::Printf(TEXT("Shared border vertices %d, facing against their normals %d of %d"), Shared, WrongWinding, Triangles));
+	TestTrue(TEXT("Borders have geometry"), Shared > 1000);
 	TestEqual(TEXT("Border vertices without a match"), Missing, 0);
 	TestTrue(TEXT("At least 98% of triangles face away from rock"), WrongWinding * 50 < Triangles);
 	TestEqual(TEXT("Triangles rejected by the dynamic mesh"), Rejected, 0);
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlanetHexTest, "SuperFlight.Planet.HexagonsWrap", PlanetTestFlags)
-bool FPlanetHexTest::RunTest(const FString& Parameters)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlanetSkippedChunkTest, "SuperFlight.Planet.SkippedChunksAreEmpty", PlanetTestFlags)
+bool FPlanetSkippedChunkTest::RunTest(const FString& Parameters)
 {
-	const FPlanetField Field(1, 12, 14);
-	int32 Wrong = 0;
-	for (int32 Row = 0; Row < 14; ++Row)
-	{
-		for (int32 Column = 0; Column < 12; ++Column)
-		{
-			for (const FVector2D Shift : { FVector2D(0.0, 0.0), FVector2D(-Field.GetSize().X, Field.GetSize().Y) })
-			{
-				const FPlanetHex Hex = Field.FindHex(Field.GetHexCenter(Column, Row) + Shift + FVector2D(700.0, -900.0));
-				Wrong += Hex.Column != Column || Hex.Row != Row || !Hex.FromCenter.Equals(FVector2D(700.0, -900.0), 1e-6);
-			}
-		}
-	}
-	TestEqual(TEXT("Hexagons found at the wrong place"), Wrong, 0);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlanetBoundsTest, "SuperFlight.Planet.SkippedChunksAreEmpty", PlanetTestFlags)
-bool FPlanetBoundsTest::RunTest(const FString& Parameters)
-{
-	const FPlanetField Field(1, 12, 14);
 	FRandomStream Random(3);
 	int32 Skipped = 0;
 	int32 Wrong = 0;
-	for (int32 Index = 0; Index < 1500; ++Index)
+	for (uint32 Seed = 1; Seed <= 4; ++Seed)
 	{
-		const double ChunkSize = 32 << Random.RandRange(0, 5);
-		const FVector Origin(Random.RandRange(0, 1151) * 32.0, Random.RandRange(0, 1151) * 32.0, Random.RandRange(-10, 25) * 32.0);
-		if (!Field.MayContainSurface(FBox(Origin, Origin + FVector(ChunkSize))))
+		const FPlanetTerrain Terrain = MakeDefaultTerrain(Seed);
+		for (int32 Index = 0; Index < 400; ++Index)
 		{
-			++Skipped;
-			Wrong += PlanetMesher::Build(Field, Origin, ChunkSize).Triangles.Num() > 0;
+			const FVector Origin = FVector(Random.RandRange(-11, 10), Random.RandRange(-11, 10), Random.RandRange(-3, 7)) * TestChunk;
+			if (!Terrain.MayContainSurface(FBox(Origin, Origin + FVector(TestChunk))))
+			{
+				++Skipped;
+				Wrong += TerrainMesher::Build(Terrain, Origin, TestVoxel).Triangles.Num() > 0;
+			}
 		}
 	}
 	TestTrue(TEXT("Some chunks are skipped"), Skipped > 100);

@@ -4,7 +4,9 @@
 #include "OceanRockMap.h"
 #include "OceanSpheres.h"
 #include "OceanWaves.h"
-#include "PlanetField.h"
+#include "IslandDefinition.h"
+#include "IslandPreset.h"
+#include "PlanetTerrain.h"
 #include "Math/RandomStream.h"
 #include "Misc/AutomationTest.h"
 
@@ -175,21 +177,12 @@ bool FOceanMindTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOceanRockTest, "SuperFlight.Ocean.WavesStayBelowRock", OceanTestFlags)
 bool FOceanRockTest::RunTest(const FString& Parameters)
 {
-	const FPlanetField Field(1, 12, 14);
+	const FPlanetTerrain Terrain(1, GetDefault<UIslandPreset>()->CreateIsland(1));
 	const FOceanWaveSettings Angry = OceanTestMoods.Blend({ 0.0, 1.0, 0.0 });
-	const FVector2D Size = Field.GetSize();
-	const FVector2D Center = Field.GetHexCenter(1, 0);
+	const FVector2D Center = FVector2D::ZeroVector;
 	const double Start = FPlatformTime::Seconds();
-	const FOceanRockMap Map = FOceanRockMap::Build(Field, Center);
+	const FOceanRockMap Map = FOceanRockMap::Build(Terrain, Center);
 	AddInfo(FString::Printf(TEXT("Building the rock map took %.0f ms"), (FPlatformTime::Seconds() - Start) * 1000.0));
-
-	const FOceanRockMap Lap = FOceanRockMap::Build(Field, Center + Size);
-	int32 Different = 0;
-	for (int32 Index = 0; Index < Map.Distances.Num(); ++Index)
-	{
-		Different += Map.Distances[Index].Encoded != Lap.Distances[Index].Encoded;
-	}
-	TestEqual(TEXT("Cells that differ after a full lap"), Different, 0);
 
 	FRandomStream Random(9);
 	int32 NearRock = 0;
@@ -197,7 +190,7 @@ bool FOceanRockTest::RunTest(const FString& Parameters)
 	for (int32 Index = 0; Index < 50000; ++Index)
 	{
 		const FVector2D Position = Center + FVector2D(Random.FRandRange(-1200.0, 1200.0), Random.FRandRange(-1200.0, 1200.0));
-		const double Distance = Field.Sample(FVector(Position, 0.0));
+		const double Distance = Terrain.Sample(FVector(Position, 0.0));
 		if (Distance > 0.0 && Distance < 10.0)
 		{
 			++NearRock;

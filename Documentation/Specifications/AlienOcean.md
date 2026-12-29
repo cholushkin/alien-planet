@@ -38,7 +38,7 @@ player, events → mind (C++) → mood values ─┬→ waves ──────
 | `SuperFlightShaders` | `Source/SuperFlightShaders/` | Runs the simulation on the GPU |
 | Shader files | `Shaders/` | Wave formula, simulation, surface look |
 
-`APlanetLandscape` creates both components in place of its flat plane. `Ocean/` must be added to `PublicIncludePaths`.
+`APlanetActor` creates both components in place of its flat plane. `Ocean/` must be added to `PublicIncludePaths`.
 
 ## The mind
 
@@ -72,7 +72,7 @@ All thresholds and times are `UPROPERTY(EditAnywhere)`.
 
 **Mesh.** Square rings around the camera, 128 cells wide. Cells are 2 m in the middle and double in each of 8 levels, to about 32 km, with a flat border to the horizon. That is about 200,000 triangles. Each level drops waves too short for its cells, and shading keeps the small detail.
 
-**Near rock.** Waves must not rise through cave ceilings or beaches. A background task samples the [terrain field](../../Source/SuperFlight/Planet/PlanetField.h) at sea level into a 256 × 256 texture with 16 m cells. The field gives the approximate distance to rock in any direction, including ceilings, and wave height is limited to about half of it. `GetWaterHeight` uses the same limit.
+**Near rock.** Waves must not rise through cave ceilings or beaches. A background task samples the [terrain field](../../Source/SuperFlight/Planet/PlanetTerrain.h) at sea level into a 256 × 256 texture with 16 m cells. The field gives the approximate distance to rock in any direction, including ceilings, and wave height is limited to about half of it. `GetWaterHeight` uses the same limit.
 
 ## Patterns, ripples and memory
 
@@ -99,7 +99,7 @@ Near and far patterns are added together, so there is no visible switch between 
 - **Glow** follows the patterns and is limited, so rocks and arches stay readable.
 - **Agitation** sends light pulses toward the player. **Sync** makes all glow beat together.
 - `M_OceanBelow` is a simple surface for looking up from underwater.
-- The underwater fog in `APlanetLandscape` switches at height 0 now. It must use `GetWaterHeight`.
+- The underwater fog in `APlanetActor` switches at height 0 now. It must use `GetWaterHeight`.
 - Colors are material parameters, so they can match the [sky experiments](../Brainstorm/AlienVisionPlanet.md).
 
 ## Console commands

@@ -1,6 +1,6 @@
 # Project Overview
 
-> **Current state:** the Unreal Engine 5.9 Third Person C++ template plus two switchable flight controllers ([Flight.md](Flight.md)). A prototype planet ([Planet Landscape](../Brainstorm/PlanetLandscape.md#prototype)) with an [ocean](Ocean.md) opens on Play. There is no scoring yet.
+> **Current state:** the Unreal Engine 5.9 Third Person C++ template plus two switchable flight controllers ([Flight.md](Flight.md)). One generated [island](Planet.md) in an [ocean](Ocean.md) opens on Play. There is no scoring yet.
 
 SuperFlight is a game built in Unreal, using the original Superflight as a reference. How the original works: [OriginalGame.md](OriginalGame.md). Why Unreal: [GameEngine.md](../Decisions/GameEngine.md). How to install and build: [Setup-Win.md](Setup-Win.md).
 
@@ -28,7 +28,7 @@ There is one runtime module, `SuperFlight`, in `Source/SuperFlight/`.
 |---|---|
 | `SuperFlightCharacter` | Walking, jumping and flying character with an orbiting camera (spring arm). Flight: [Flight.md](Flight.md) |
 | `SuperFlightGameMode`, `SuperFlightPlayerController` | Template game mode and player controller |
-| `Planet/` | Prototype of the generated, wrapping planet |
+| `Planet/` | Generated island: [Planet.md](Planet.md) |
 | `Ocean/` | Ocean surface and mood: [Ocean.md](Ocean.md) |
 | `Variant_Combat/`, `Variant_Platforming/`, `Variant_SideScrolling/` | Template sample games, not used by the default map |
 

@@ -1,8 +1,8 @@
 #include "OceanRockMap.h"
-#include "PlanetField.h"
+#include "PlanetTerrain.h"
 #include "Async/ParallelFor.h"
 
-FOceanRockMap FOceanRockMap::Build(const FPlanetField& Field, const FVector2D& Center)
+FOceanRockMap FOceanRockMap::Build(const FPlanetTerrain& Terrain, const FVector2D& Center)
 {
 	constexpr int32 SamplesPerCell = 2;
 	constexpr int32 SampleCount = Resolution * SamplesPerCell + 1;
@@ -18,7 +18,7 @@ FOceanRockMap FOceanRockMap::Build(const FPlanetField& Field, const FVector2D& C
 	{
 		for (int32 X = 0; X < SampleCount; ++X)
 		{
-			Samples[Y * SampleCount + X] = Field.Sample(FVector(Corner + FVector2D(X, Y) * Step, 0.0));
+			Samples[Y * SampleCount + X] = Terrain.Sample(FVector(Corner + FVector2D(X, Y) * Step, 0.0));
 		}
 	}, EParallelForFlags::BackgroundPriority);
 

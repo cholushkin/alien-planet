@@ -4,41 +4,6 @@ An idea for a streamed, wrapping world of hexagonal cells, each with an alien is
 
 All numbers are starting values to tune.
 
-## Prototype
-
-A test version of the planet is in `Source/SuperFlight/Planet/`. It covers terrain, wrapping, detail levels, collision near the player and an [ocean](../SourceOfTruth/Ocean.md). Explosions, saving, objects and editable island presets are not included.
-
-To try it, press Play in the default map. You start flying over an island. `Config/DefaultPlanet.ini` sets the start island and which debug options are on at start. It is read again on every Play.
-
-Console commands, available while playing:
-
-| Command | Result |
-|---|---|
-| `SuperFlight.Planet 2 2` | Open a tiny planet, to check wrapping quickly |
-| `SuperFlight.Planet 12 14 5` | Open the full planet with seed 5 |
-| `SuperFlight.Debug.Chunks 1` | Boxes around chunks. Red is the finest level, then orange, yellow, green, cyan, blue |
-| `SuperFlight.Debug.ChunkLabels 1` | Detail level and triangle count of each chunk |
-| `SuperFlight.Debug.ChunkLevel 0` | Show only one detail level, 0 to 5. `-1` shows all |
-| `SuperFlight.Debug.ChunkDistance 400` | How far boxes and labels are drawn, in meters |
-| `SuperFlight.Debug.Collision 1` | Boxes around chunks that have collision |
-| `SuperFlight.Debug.Hexagons 1` | Hexagon borders and numbers |
-| `SuperFlight.Debug.PlanetEdges 1` | Walls where the planet wraps |
-| `SuperFlight.Debug.Ocean 1` | Points on the water height that gameplay uses |
-| `SuperFlight.Debug.FreezeStreaming 1` | Stop loading, to look at detail levels from outside |
-| `SuperFlight.Debug.Info 0`, `SuperFlight.Debug.Map 0` | Hide the text or the map |
-| `SuperFlight.Debug.Reset` | Go back to the values in the config |
-
-`PlanetLandscape` can also be placed in an empty map to change its settings. Automated tests are under `SuperFlight.Planet`.
-
-What differs from the plan below:
-
-- **Seams between detail levels** are hidden by short skirts, not Transvoxel.
-- **Six detail levels**, not five. The coarsest uses 32 m voxels and 1,024 m chunks.
-- **The terrain material is created in code** and works only in the editor. A packaged game needs a real material asset.
-- **The seabed is loaded only within 1.5 km.**
-
-On the development PC (RTX 4080 SUPER, 1600 × 900), it took about 5 ms per frame, also when moving at 300 m/s.
-
 ## Goals
 
 - The planet is flat and wraps around. The player never reaches an edge.

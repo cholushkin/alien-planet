@@ -22,7 +22,7 @@ These are ideas, not requirements. Nothing here is built or measured. Numbers ar
 
 ## Starting point
 
-- The [prototype ocean](../../Source/SuperFlight/Planet/PlanetLandscape.cpp) is one flat plane that follows the player. Its waves only change the lighting, so the surface has no real height. Options 1 to 3 need a denser mesh: fine near the camera, coarse far away.
+- The first test ocean was one flat plane that followed the player. Its waves only changed the lighting, so the surface had no real height. Options 1 to 3 need a denser mesh: fine near the camera, coarse far away.
 - Its material is created in code and works only in the editor. A packaged game needs a real material asset, which needs approval.
 - [Planet Landscape](PlanetLandscape.md#ocean) assumes a flat surface with no simulation. Option 2 or 3 would change that.
 

@@ -8,7 +8,7 @@
 #include "Tasks/Task.h"
 #include "OceanSurfaceComponent.generated.h"
 
-class FPlanetField;
+class FPlanetTerrain;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UTexture2D;
@@ -21,7 +21,8 @@ class UOceanSurfaceComponent : public UDynamicMeshComponent
 public:
 	UOceanSurfaceComponent();
 
-	void Start(const TSharedPtr<const FPlanetField>& InField);
+	void Start(const TSharedRef<const FPlanetTerrain>& InTerrain);
+	void SetTerrain(const TSharedRef<const FPlanetTerrain>& InTerrain);
 	void UpdateSurface(const FVector2D& Viewer, const FVector& Camera, const TArray<FOceanSphere>& InSpheres);
 	double GetWaterHeight(const FVector2D& Position) const;
 	double GetRockDistance(const FVector2D& Position) const { return RockMap.Sample(Position); }
@@ -99,12 +100,13 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> RockTexture;
 
-	TSharedPtr<const FPlanetField> Field;
+	TSharedPtr<const FPlanetTerrain> Terrain;
 	FOceanWaves Waves;
 	FOceanWaveMoods Moods;
 	TArray<FOceanSphere> Spheres;
 	FOceanRockMap RockMap;
 	UE::Tasks::TTask<FOceanRockMap> RockMapTask;
 	double LastTime = 0.0;
+	bool bRockMapOutdated = false;
 	bool bUnderwater = false;
 };

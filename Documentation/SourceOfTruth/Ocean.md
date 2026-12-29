@@ -1,6 +1,6 @@
 # Ocean
 
-The ocean of the [planet prototype](../Brainstorm/PlanetLandscape.md#prototype): a violet, slightly glowing sea with real waves and moods. It notices a player who flies low and gets angry where it is disturbed. What comes next: [Alien Ocean plan](../Specifications/AlienOcean.md).
+The ocean around the [island](Planet.md): a violet, slightly glowing sea with real waves and moods. It notices a player who flies low and gets angry where it is disturbed. What comes next: [Alien Ocean plan](../Specifications/AlienOcean.md).
 
 ## Parts
 
@@ -10,10 +10,10 @@ The ocean of the [planet prototype](../Brainstorm/PlanetLandscape.md#prototype):
 | `Ocean/OceanRockMap` | Distance from the water level to the nearest rock around the player |
 | `Ocean/OceanMesh` | Builds the surface mesh |
 | `Ocean/OceanSpheres` | Mood spheres and how they blend |
-| `Ocean/OceanMindComponent` | Owns the spheres and the console commands. Created by `APlanetLandscape` |
+| `Ocean/OceanMindComponent` | Owns the spheres and the console commands. Created by `APlanetActor` |
 | `Ocean/OceanBubble` | Timeline of the bubble: height, dome and ring at each moment |
-| `Ocean/OceanBubbleComponent` | Draws and moves the bubble, and owns its console command. Created by `APlanetLandscape` |
-| `Ocean/OceanSurfaceComponent` | Moves the mesh with the player and sends waves to the materials. Created by `APlanetLandscape` |
+| `Ocean/OceanBubbleComponent` | Draws and moves the bubble, and owns its console command. Created by `APlanetActor` |
+| `Ocean/OceanSurfaceComponent` | Moves the mesh with the player and sends waves to the materials. Created by `APlanetActor` |
 | `Shaders/Ocean.ush` | The same wave formula for the GPU, plus surface normals and the glow of each mood |
 | `Shaders/OceanBubble.ush` | The soap bubble: skin, shape inside, and the pop of all kinds |
 | `Shaders/OceanCoral.ush` | The coral bubble. Based on [a shader by Otavio Good](https://www.shadertoy.com/view/Mlf3R4), license CC0 |
@@ -44,7 +44,6 @@ The sea is calm: slow, violet, 1 m swell. A mood exists only inside a sphere. A 
 - **Overlaps:** the same mood adds up, but never above 1. Anger pushes attention away.
 - **Limit:** 16 spheres are active at once, the player's and the 15 nearest. Others wait and fade in when there is room.
 - **Size:** the longest waves are almost 200 m, so an angry sphere needs a radius of about 150 m to look like a storm.
-- Spheres stay in place after a full lap around the planet.
 - A mood only changes wave height and sharpness. Length, direction and speed stay fixed, so waves do not jump.
 
 These commands exist only while the planet is playing. New spheres appear where the camera looks.
@@ -82,7 +81,6 @@ A first test of a rare event: a huge bubble rises from the sea, shows a strange 
 - The coral opens at a fixed time, `CORAL_BLOOM_AGE` in `OceanCoral.ush`. **If the times above change, change it too.** Far away it uses fewer details, which keeps it cheap.
 - The dome and the ring are in columns 5 and 6 of row 2 of the wave texture. They are also part of `GetWaterHeight`. **Change both together.**
 - Sizes and times are on the `OceanBubble` component during Play; their defaults are in `OceanBubbleComponent.h`. Colors and brightness are parameters in `M_OceanBubble`; the rainbow colors of the crystal are in `OceanCrystal.ush`.
-- It does not follow a jump of a full lap around the planet.
 
 ## Performance
 
@@ -120,11 +118,11 @@ Square rings that follow the player in 2 m steps, about 208,000 triangles. Cells
 
 ## Near rock
 
-Wave height is limited to half the distance to rock, so waves do not rise through cave ceilings or beaches. The rock map covers 4 × 4 km in 16 m cells and is rebuilt in the background as the player moves.
+Wave height is limited to half the distance to rock, so waves do not rise through cave ceilings or beaches. The rock map covers 4 × 4 km in 16 m cells and is rebuilt in the background as the player moves, and when the island is generated again.
 
 ## Tuning
 
-- **Waves:** heights, sharpness and speed are in the **Ocean** category of the `Ocean` component on `PlanetLandscape`.
+- **Waves:** heights, sharpness and speed are in the **Ocean** category of the `Ocean` component on `PlanetActor`.
 - **Mood:** player radius and times are on the `OceanMind` component. The wave shape of each mood is in the subcategories of **Ocean**.
 - **Look:** `WatchingColor`, `AngryColor`, `SyncColor`, `Scattering`, `Absorption`, `Roughness`, `GlowColor`, `GlowStrength` and `GlowFocus` are parameters in `M_Ocean`; `DeepColor` and `WindowColor` in `M_OceanBelow`.
 
