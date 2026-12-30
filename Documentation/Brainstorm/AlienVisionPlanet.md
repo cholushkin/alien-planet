@@ -7,7 +7,7 @@ These are experiments, not requirements. The colors and numbers are starting poi
 ## Where to try it
 
 - **Quick sky test:** In `Lvl_ThirdPerson`, open **Window > Env. Light Mixer** and choose **Normal+Advanced**. Start in the editor viewport. The map already has a sky dome (`SM_SkySphere` with `M_SimpleSkyDome`), sun, atmosphere, clouds and fog.
-- **Why Play looks different:** With the current [preview settings](../../Config/DefaultPlanet.ini), Play opens a separate map and [creates its own lighting](../../Source/SuperFlight/Planet/PlanetActor.cpp). A sphere placed in `Lvl_ThirdPerson` won't come along. To test that level directly, temporarily set `bStartOnPlay=False` in `DefaultPlanet.ini`, then restore it after the test.
+- **Why Play looks different:** Play opens a separate map and [creates its own lighting](../../Source/SuperFlight/Planet/PlanetActor.cpp). A sphere placed in `Lvl_ThirdPerson` won't come along. To test that level directly, temporarily clear **Open Planet From** in `BP_ThirdPersonGameMode`, then restore it after the test.
 - **Test above the island:** The planet always creates its own light, so change the sky and light in `PlanetActor` for this. See [Planet](../SourceOfTruth/Planet.md) and [flight controls](../SourceOfTruth/Flight.md).
 
 ## Easy: change the existing lighting

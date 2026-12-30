@@ -85,6 +85,57 @@ namespace
 		}
 	};
 
+	class FNoiseLandShape : public FIslandShape
+	{
+	public:
+		uint32 Seed = 0;
+		double Radius = 0.0;
+		float Height = 0.f;
+		double FeatureSize = 0.0;
+		int32 Octaves = 1;
+		float Persistence = 0.f;
+		float Softness = 0.f;
+		float Threshold = 0.f;
+
+		virtual float Apply(const FIslandSample& Sample, const FIslandDensity& Before) const override
+		{
+			constexpr float Contrast = 1.4f;
+			constexpr float Steepness = 0.6f;
+			const float Distance = Before(Sample);
+			const float FromCenter = float(Sample.Position.Size2D() / Radius);
+			if (FromCenter >= 1.f)
+			{
+				return Distance;
+			}
+
+			const FVector OnMap = Flat(Sample.Position);
+			float Sum = 0.f;
+			float Total = 0.f;
+			float Strength = 1.f;
+			double Size = FeatureSize;
+			for (int32 Octave = 0; Octave < Octaves; ++Octave)
+			{
+				Sum += Strength * PlanetNoise::Sample(OnMap, Size, Mix(Seed, Octave + 1));
+				Total += Strength;
+				Strength *= Persistence;
+				Size *= 0.5;
+			}
+			const float Noise = FMath::Clamp(0.5f + 0.5f * Contrast * Sum / Total, 0.f, 1.f);
+			const float Level = Noise * (1.f - FMath::SmoothStep(1.f - Softness, 1.f, FromCenter)) - Threshold;
+			const float Surface = Level > 0.f
+				? Height * Level / (1.f - Threshold)
+				: Sample.SeabedHeight * FMath::SmoothStep(0.f, 1.f, -Level / Threshold);
+			return FMath::Min(Distance, (float(Sample.Position.Z) - Surface) * Steepness);
+		}
+
+		virtual double GetTop() const override { return Height; }
+
+		virtual bool MayAddRock(const FBox& Box) const override
+		{
+			return Box.Min.Z <= Height && FVector2D(Box.GetClosestPointTo(FVector(0.0, 0.0, Box.Min.Z))).Size() <= Radius;
+		}
+	};
+
 	class FOverhangShape : public FIslandShape
 	{
 	public:
@@ -306,6 +357,21 @@ TSharedPtr<const FIslandShape> FIslandBase::Create(const FIslandDefinition& Isla
 	Shape->HillSize = FMath::Max(Pick(Random, HillSize), 50.0);
 	Shape->TerraceHeight = float(Pick(Random, TerraceHeight));
 	Shape->Roughness = float(Pick(Random, Roughness));
+	return Shape;
+}
+
+TSharedPtr<const FIslandShape> FIslandNoiseLand::Create(const FIslandDefinition& Island, uint32 Seed) const
+{
+	const FRandomStream Random{int32(Seed)};
+	TSharedRef<FNoiseLandShape> Shape = MakeShared<FNoiseLandShape>();
+	Shape->Seed = Seed;
+	Shape->Radius = Island.Radius;
+	Shape->Height = float(Island.Height);
+	Shape->FeatureSize = FMath::Max(Pick(Random, FeatureSize), 50.0);
+	Shape->Octaves = FMath::Clamp(Octaves, 1, 6);
+	Shape->Persistence = float(Pick(Random, Persistence));
+	Shape->Softness = FMath::Clamp(float(Pick(Random, Softness)), 0.05f, 1.f);
+	Shape->Threshold = FMath::Clamp(float(Pick(Random, Threshold)), 0.02f, 0.9f);
 	return Shape;
 }
 

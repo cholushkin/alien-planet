@@ -5,6 +5,11 @@
 	"Description": "",
 	"Modules": [
 		{
+			"Name": "SynTex",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "SuperFlight",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",

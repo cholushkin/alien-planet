@@ -5,9 +5,11 @@
 #include "PlanetActor.generated.h"
 
 class FPlanetTerrain;
+class ASuperFlightGameMode;
 class FTerrainStreaming;
 class UCanvas;
 class UDirectionalLightComponent;
+class UIslandPreset;
 class UExponentialHeightFogComponent;
 class UMaterialInterface;
 class UOceanMindComponent;
@@ -27,7 +29,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	void GenerateIsland();
+	void GenerateIsland(const FString& PresetName = FString(), TOptional<int32> Seed = {});
 	float SampleTerrain(const FVector& Position) const;
 
 	UPROPERTY(VisibleAnywhere, Category="Ocean")
@@ -40,6 +42,7 @@ public:
 	float BoostMultiplier = 20.f;
 
 private:
+	const ASuperFlightGameMode& GetSettings() const;
 	void CreateSkyAndLight();
 	void PlacePlayer();
 	void KeepPlayerOutOfRock();
@@ -47,6 +50,9 @@ private:
 	void UpdateSurroundings(const FVector& Viewer);
 	void DrawInfo(UCanvas* Canvas, APlayerController* PlayerController);
 	FVector GetViewer() const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<const UIslandPreset> Preset;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> TerrainMaterial;
@@ -69,7 +75,6 @@ private:
 	FDelegateHandle DrawHandle;
 	FString IslandName;
 	TOptional<FVector> LastViewer;
-	double ApplyTimeLimit = 0.002;
 	float NormalFlySpeed = 0.f;
 	float NormalAcceleration = 0.f;
 	bool bBoosting = false;

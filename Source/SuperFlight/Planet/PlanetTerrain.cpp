@@ -63,3 +63,20 @@ FBox FPlanetTerrain::GetBounds() const
 	const FVector2D Reach(FIslandDefinition::Reach);
 	return FBox(FVector(-Reach, Bottom), FVector(Reach, FMath::Max(Island ? Island->GetTop() : 0.0, 0.0)));
 }
+
+double FPlanetTerrain::FindGround(const FVector2D& Position) const
+{
+	constexpr double Step = 2.0;
+	double Air = GetBounds().Max.Z + Step;
+	while (Air - Step > Bottom && Sample(FVector(Position, Air - Step)) > 0.f)
+	{
+		Air -= Step;
+	}
+	double Rock = Air - Step;
+	for (int32 Index = 0; Index < 8; ++Index)
+	{
+		const double Middle = (Air + Rock) * 0.5;
+		(Sample(FVector(Position, Middle)) > 0.f ? Air : Rock) = Middle;
+	}
+	return Rock;
+}

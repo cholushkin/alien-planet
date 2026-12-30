@@ -3,6 +3,7 @@
 #include "PlanetNoise.h"
 #include "Math/RandomStream.h"
 #include "Misc/Crc.h"
+#include "UObject/ObjectSaveContext.h"
 
 UIslandPreset::UIslandPreset()
 {
@@ -18,6 +19,15 @@ UIslandPreset::UIslandPreset()
 	Generation.Modifiers.Add(TInstancedStruct<FIslandModifier>::Make<FIslandArches>());
 	Generation.Modifiers.Add(TInstancedStruct<FIslandModifier>::Make<FIslandSpires>());
 	Generation.Modifiers.Add(TInstancedStruct<FIslandModifier>::Make<FIslandFloatingRocks>());
+}
+
+void UIslandPreset::PreSave(FObjectPreSaveContext Context)
+{
+	Super::PreSave(Context);
+	for (FIslandSynTex& Layer : Generation.SynTexLayers)
+	{
+		Layer.SynTex.LoadPattern();
+	}
 }
 
 TSharedRef<const FIslandDefinition> UIslandPreset::CreateIsland(uint32 Seed) const
@@ -50,6 +60,17 @@ TSharedRef<const FIslandDefinition> UIslandPreset::CreateIsland(uint32 Seed) con
 			{
 				Island->Shapes.Add(Shape.ToSharedRef());
 			}
+		}
+	}
+
+	Island->SynTexLayers = Generation.SynTexLayers;
+	for (int32 Index = 0; Index < Island->SynTexLayers.Num(); ++Index)
+	{
+		FSynTexSettings& SynTex = Island->SynTexLayers[Index].SynTex;
+		SynTex.LoadPattern();
+		if (SynTex.Seed == 0)
+		{
+			SynTex.Seed = int32(PlanetNoise::Mix(PlanetNoise::Mix(Seed, 5), Index) % 100000);
 		}
 	}
 	return Island;

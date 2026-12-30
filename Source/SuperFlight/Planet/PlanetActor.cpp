@@ -4,10 +4,12 @@
 #include "OceanBubbleComponent.h"
 #include "OceanMindComponent.h"
 #include "OceanSurfaceComponent.h"
-#include "PlanetSettings.h"
 #include "PlanetTerrain.h"
+#include "SectorGrid.h"
 #include "SuperFlight.h"
 #include "SuperFlightCharacter.h"
+#include "SuperFlightGameMode.h"
+#include "TerrainMesher.h"
 #include "TerrainStreaming.h"
 #include "CanvasItem.h"
 #include "Components/DirectionalLightComponent.h"
@@ -21,6 +23,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMemory.h"
 
 namespace
 {
@@ -28,6 +31,9 @@ namespace
 
 	TAutoConsoleVariable<bool> DebugInfo(TEXT("SuperFlight.Debug.Info"), true, TEXT("Text with position, speed and island."));
 	TAutoConsoleVariable<bool> DebugOcean(TEXT("SuperFlight.Debug.Ocean"), false, TEXT("Mood spheres and values, and points on the water height that gameplay uses. The points must sit on the surface."));
+	TAutoConsoleVariable<bool> DebugChunks(TEXT("SuperFlight.Debug.Chunks"), false, TEXT("Box around each island chunk that has a surface. Green is shown, yellow waits for the new island to be ready."));
+	TAutoConsoleVariable<bool> DebugIslandBox(TEXT("SuperFlight.Debug.IslandBox"), false, TEXT("Box around the whole marching cubes grid of the island, with its size, voxels and chunks."));
+	TAutoConsoleVariable<bool> DebugSectors(TEXT("SuperFlight.Debug.Sectors"), false, TEXT("Borders of the hexagonal world tiles around the player. Each tile will hold one island."));
 }
 
 APlanetActor::APlanetActor()
@@ -69,26 +75,40 @@ void APlanetActor::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
-void APlanetActor::GenerateIsland()
+const ASuperFlightGameMode& APlanetActor::GetSettings() const
 {
-	const UPlanetSettings& Settings = UPlanetSettings::Reload();
-	const UIslandPreset* Preset = Settings.IslandPreset.LoadSynchronous();
-	if (!Preset)
-	{
-		UE_LOG(LogSuperFlight, Error, TEXT("Island preset %s was not found, so the default values are used. Set IslandPreset in Config/DefaultPlanet.ini."), *Settings.IslandPreset.ToString());
-		Preset = GetDefault<UIslandPreset>();
-	}
-	TerrainMaterial = Settings.TerrainMaterial.LoadSynchronous();
-	UE_CLOG(!TerrainMaterial, LogSuperFlight, Error, TEXT("Terrain material %s was not found. Set TerrainMaterial in Config/DefaultPlanet.ini."), *Settings.TerrainMaterial.ToString());
-	ApplyTimeLimit = Settings.ApplyTimePerFrame / 1000.0;
+	const ASuperFlightGameMode* GameMode = GetWorld()->GetAuthGameMode<ASuperFlightGameMode>();
+	return GameMode ? *GameMode : *GetDefault<ASuperFlightGameMode>();
+}
 
-	const TSharedRef<const FIslandDefinition> Island = Preset->CreateIsland(uint32(Settings.IslandSeed));
-	IslandName = FString::Printf(TEXT("%s, seed %d, radius %.0f m, height %.0f m, twist %.0f m, %d modifiers"),
-		*Settings.IslandPreset.GetAssetName(), Settings.IslandSeed, Island->Radius, Island->Height, Island->Twist, Island->Shapes.Num());
+void APlanetActor::GenerateIsland(const FString& PresetName, TOptional<int32> Seed)
+{
+	if (!PresetName.IsEmpty() || !Preset)
+	{
+		const FSoftObjectPath Path = PresetName.IsEmpty()
+			? GetSettings().IslandPreset.ToSoftObjectPath()
+			: FSoftObjectPath(FString::Printf(TEXT("/Game/Planet/%s.%s"), *PresetName, *PresetName));
+		const UIslandPreset* Found = Cast<UIslandPreset>(Path.TryLoad());
+		UE_CLOG(!Found, LogSuperFlight, Error, TEXT("Island preset %s was not found."), *Path.ToString());
+		if (!Found && Preset)
+		{
+			return;
+		}
+		Preset = Found ? Found : GetDefault<UIslandPreset>();
+	}
+
+	const FIslandGeneration& Generation = Preset->Generation;
+	TerrainMaterial = Generation.Material.LoadSynchronous();
+	UE_CLOG(!TerrainMaterial, LogSuperFlight, Error, TEXT("Material %s of island preset %s was not found."), *Generation.Material.ToString(), *Preset->GetName());
+
+	const int32 IslandSeed = Seed.Get(Generation.Seed);
+	const TSharedRef<const FIslandDefinition> Island = Preset->CreateIsland(uint32(IslandSeed));
+	IslandName = FString::Printf(TEXT("%s, seed %d, radius %.0f m, height %.0f m, twist %.0f m, %d modifiers, %d SynTex layers"),
+		*Preset->GetName(), IslandSeed, Island->Radius, Island->Height, Island->Twist, Island->Shapes.Num(), Island->SynTexLayers.Num());
 
 	const TSharedRef<const FPlanetTerrain> NewTerrain = MakeShared<const FPlanetTerrain>(WorldSeed, Island);
 	NextTerrain = NewTerrain;
-	Streaming->Generate(NewTerrain, Settings.VoxelSize, TerrainMaterial, GetViewer());
+	Streaming->Generate(NewTerrain, Island, FMath::Clamp(Generation.VoxelSize, 1.f, 32.f), TerrainMaterial, GetViewer());
 }
 
 float APlanetActor::SampleTerrain(const FVector& Position) const
@@ -100,7 +120,7 @@ void APlanetActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	UpdateBoost();
-	if (Streaming->Update(ApplyTimeLimit))
+	if (Streaming->Update(GetSettings().ApplyTimePerFrame / 1000.0))
 	{
 		Terrain = MoveTemp(NextTerrain);
 		Ocean->SetTerrain(Terrain.ToSharedRef());
@@ -116,6 +136,18 @@ void APlanetActor::Tick(float DeltaSeconds)
 	const FVector2D WithoutWrapping(UE_BIG_NUMBER);
 	OceanMind->UpdateMind(DeltaSeconds, Viewer, Speed, WithoutWrapping);
 	UpdateSurroundings(Viewer);
+	if (DebugChunks.GetValueOnGameThread())
+	{
+		Streaming->DrawChunks();
+	}
+	if (DebugIslandBox.GetValueOnGameThread())
+	{
+		Streaming->DrawBox();
+	}
+	if (DebugSectors.GetValueOnGameThread())
+	{
+		FSectorGrid{ GetSettings().SectorWidth }.DrawBorders(GetWorld(), FVector2D(Viewer));
+	}
 }
 
 void APlanetActor::CreateSkyAndLight()
@@ -188,7 +220,7 @@ void APlanetActor::KeepPlayerOutOfRock()
 		return;
 	}
 	const FVector Start = Pawn->GetActorLocation() / MetersToUnits;
-	const float AllowedDepth = GetDefault<UPlanetSettings>()->VoxelSize;
+	const float AllowedDepth = float(Streaming->GetGrid().VoxelSize);
 	if (SampleTerrain(Start) > -AllowedDepth)
 	{
 		return;
@@ -271,11 +303,19 @@ void APlanetActor::DrawInfo(UCanvas* Canvas, APlayerController* PlayerController
 		const FVector Viewer = GetViewer();
 		const APawn* Pawn = PlayerController->GetPawn();
 		const FTerrainStats& Stats = Streaming->GetStats();
+		const FPlatformMemoryStats Memory = FPlatformMemory::GetStats();
+		constexpr double MB = 1024.0 * 1024.0;
+		constexpr double GB = 1024.0 * MB;
 		const FString Lines[] = {
 			FString::Printf(TEXT("Island: %s"), *IslandName),
 			Streaming->IsGenerating()
-				? FString::Printf(TEXT("Generating: %d of %d chunks"), Stats.Finished, Stats.Requested)
+				? FString::Printf(TEXT("Generating: %d of %d chunks"), FMath::Min(Stats.Finished, Stats.Requested), Stats.Requested)
 				: FString::Printf(TEXT("Chunks: %d   Triangles: %.1f million   Generated in %.1f s"), Stats.Shown, Stats.Triangles / 1e6, Stats.TotalTime),
+			Streaming->IsGenerating()
+				? FString(TEXT("Island memory: waiting for the new island"))
+				: FString::Printf(TEXT("Island memory: about %.0f MB RAM (mesh %.0f, render copy %.0f, collision %.0f)   about %.0f MB GPU"),
+					(Stats.MeshMemory + Stats.RenderMemory + Stats.CollisionMemory) / MB, Stats.MeshMemory / MB, Stats.RenderMemory / MB, Stats.CollisionMemory / MB, Stats.RenderMemory / MB),
+			FString::Printf(TEXT("%s memory: %.1f GB RAM (highest %.1f GB)"), GIsEditor ? TEXT("Whole editor") : TEXT("Whole game"), Memory.UsedPhysical / GB, Memory.PeakUsedPhysical / GB),
 			FString::Printf(TEXT("Position: %.0f, %.0f m   Height: %.0f m   Speed: %.0f m/s"), Viewer.X, Viewer.Y, Viewer.Z, Pawn ? Pawn->GetVelocity().Size() / MetersToUnits : 0.0),
 			TEXT("Shift / LB: boost")
 		};
@@ -292,5 +332,29 @@ void APlanetActor::DrawInfo(UCanvas* Canvas, APlayerController* PlayerController
 		const FOceanMood& Mood = OceanMind->GetPlayerMood();
 		DrawText(FString::Printf(TEXT("Player sphere: attention %.2f   agitation %.2f   sync %.2f%s      Active spheres: %d (spawned: %d)"),
 			Mood.Attention, Mood.Agitation, Mood.Sync, OceanMind->IsLocked() ? TEXT("   (locked)") : TEXT(""), OceanMind->GetActiveSpheres().Num(), OceanMind->GetNumSpawned()), 30.0);
+	}
+
+	if (DebugIslandBox.GetValueOnGameThread())
+	{
+		const FTerrainGrid& Grid = Streaming->GetGrid();
+		const FTerrainStats& Stats = Streaming->GetStats();
+		const FVector Size = Grid.Box.GetSize();
+		const FIntVector Voxels = Grid.Chunks * TerrainMesher::ChunkVoxels;
+		DrawText(FString::Printf(TEXT("Island box: %.0f x %.0f x %.0f m   from (%.0f, %.0f, %.0f) to (%.0f, %.0f, %.0f)"),
+			Size.X, Size.Y, Size.Z, Grid.Box.Min.X, Grid.Box.Min.Y, Grid.Box.Min.Z, Grid.Box.Max.X, Grid.Box.Max.Y, Grid.Box.Max.Z), 52.0);
+		DrawText(FString::Printf(TEXT("Marching cubes: %d x %d x %d voxels of %.1f m (%.1f million)"),
+			Voxels.X, Voxels.Y, Voxels.Z, Grid.VoxelSize, double(Voxels.X) * Voxels.Y * Voxels.Z / 1e6), 74.0);
+		DrawText(FString::Printf(TEXT("Chunks: %d x %d x %d = %d   Calculated: %d   Skipped: %d"),
+			Grid.Chunks.X, Grid.Chunks.Y, Grid.Chunks.Z, Grid.Chunks.X * Grid.Chunks.Y * Grid.Chunks.Z, Stats.Requested, Grid.Chunks.X * Grid.Chunks.Y * Grid.Chunks.Z - Stats.Requested), 96.0);
+	}
+
+	if (DebugSectors.GetValueOnGameThread())
+	{
+		const FSectorGrid Grid{ GetSettings().SectorWidth };
+		const FVector2D Viewer(GetViewer());
+		const FIntPoint Sector = Grid.FindSector(Viewer);
+		const FVector2D Center = Grid.GetCenter(Sector);
+		DrawText(FString::Printf(TEXT("Hex tile: column %d, row %d   width %.0f m   center (%.0f, %.0f)   nearest border: %.0f m"),
+			Sector.X, Sector.Y, Grid.Width, Center.X, Center.Y, Grid.GetBorderDistance(Viewer)), 118.0);
 	}
 }

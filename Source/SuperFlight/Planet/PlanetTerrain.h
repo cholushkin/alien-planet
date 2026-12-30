@@ -14,6 +14,7 @@ public:
 	FLinearColor GetColor(const FVector& Position, const FVector3f& Normal) const;
 	bool MayContainSurface(const FBox& Box) const;
 	FBox GetBounds() const;
+	double FindGround(const FVector2D& Position) const;
 
 private:
 	float GetSeabedHeight(const FVector& Position) const;

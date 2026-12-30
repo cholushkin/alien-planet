@@ -19,10 +19,12 @@ public class SuperFlight : ModuleRules
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"UMG",
-			"Slate"
+			"Slate",
+			"SynTex"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
+			"Chaos",
 			"GeometryCore",
 			"GeometryFramework"
 		});

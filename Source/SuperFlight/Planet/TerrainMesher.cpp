@@ -73,9 +73,20 @@ FTerrainMesh TerrainMesher::Build(const FPlanetTerrain& Terrain, const FVector& 
 			const FVector3f Normal = FMath::Lerp(NormalAt(A), NormalAt(B), Alpha).GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector);
 			Vertex = Mesh.Positions.Add(Position);
 			Mesh.Normals.Add(Normal);
-			Mesh.Colors.Add(FVector4f(Terrain.GetColor(Origin + Position, Normal)));
 		}
 		return Vertex;
+	};
+
+	auto AddTriangle = [&](const FIntVector& Triangle)
+	{
+		const FVector& A = Mesh.Positions[Triangle.X];
+		const FVector& B = Mesh.Positions[Triangle.Y];
+		const FVector& C = Mesh.Positions[Triangle.Z];
+		const FVector3f Smooth = (Mesh.Normals[Triangle.X] + Mesh.Normals[Triangle.Y] + Mesh.Normals[Triangle.Z]).GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector);
+		const FVector3f Normal = FVector3f((C - A) ^ (B - A)).GetSafeNormal(UE_SMALL_NUMBER, Smooth);
+		Mesh.Triangles.Add(Triangle);
+		Mesh.FaceNormals.Add(Normal);
+		Mesh.FaceColors.Add(FVector4f(Terrain.GetColor(Origin + (A + B + C) / 3.0, Normal)));
 	};
 
 	for (int32 Z = 0; Z < ChunkVoxels; ++Z)
@@ -98,7 +109,7 @@ FTerrainMesh TerrainMesher::Build(const FPlanetTerrain& Terrain, const FVector& 
 						const uint8* Edge = FCubeTables::Edges()[(Packed >> (Index * 4)) & 0xf];
 						Triangle[Index] = VertexBetween(Cell + CubeCorners[Edge[0]], Cell + CubeCorners[Edge[1]]);
 					}
-					Mesh.Triangles.Add(Triangle);
+					AddTriangle(Triangle);
 				}
 			}
 		}
@@ -113,21 +124,34 @@ FDynamicMesh3 TerrainMesher::ToDynamicMesh(const FTerrainMesh& Source, double Sc
 	Mesh.Attributes()->EnablePrimaryColors();
 	FDynamicMeshNormalOverlay* Normals = Mesh.Attributes()->PrimaryNormals();
 	FDynamicMeshColorOverlay* Colors = Mesh.Attributes()->PrimaryColors();
-	for (int32 Index = 0; Index < Source.Positions.Num(); ++Index)
+	for (const FVector& Position : Source.Positions)
 	{
-		Mesh.AppendVertex(Source.Positions[Index] * Scale);
-		Normals->AppendElement(Source.Normals[Index]);
-		Colors->AppendElement(Source.Colors[Index]);
+		Mesh.AppendVertex(Position * Scale);
 	}
-	for (const FIntVector& Triangle : Source.Triangles)
+	for (int32 Index = 0; Index < Source.Triangles.Num(); ++Index)
 	{
-		const FIndex3i Indices(Triangle.X, Triangle.Y, Triangle.Z);
-		const int32 Added = Mesh.AppendTriangle(Indices);
+		const FIntVector& Triangle = Source.Triangles[Index];
+		const int32 Added = Mesh.AppendTriangle(FIndex3i(Triangle.X, Triangle.Y, Triangle.Z));
 		if (Added >= 0)
 		{
-			Normals->SetTriangle(Added, Indices);
-			Colors->SetTriangle(Added, Indices);
+			FIndex3i NormalElements;
+			FIndex3i ColorElements;
+			for (int32 Corner = 0; Corner < 3; ++Corner)
+			{
+				NormalElements[Corner] = Normals->AppendElement(Source.FaceNormals[Index]);
+				ColorElements[Corner] = Colors->AppendElement(Source.FaceColors[Index]);
+			}
+			Normals->SetTriangle(Added, NormalElements);
+			Colors->SetTriangle(Added, ColorElements);
 		}
 	}
 	return Mesh;
+}
+
+int64 TerrainMesher::GetMemory(const FDynamicMesh3& Mesh)
+{
+	const int64 Vertices = int64(Mesh.MaxVertexID()) * sizeof(FVector3d);
+	const int64 Triangles = int64(Mesh.MaxTriangleID()) * 2 * sizeof(FIndex3i);
+	const int64 Edges = int64(Mesh.MaxEdgeID()) * sizeof(FDynamicMesh3::FEdge);
+	return Vertices + Triangles + Edges + int64(Mesh.GetByteCount());
 }

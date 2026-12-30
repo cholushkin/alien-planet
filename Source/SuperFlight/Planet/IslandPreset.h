@@ -3,9 +3,11 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 #include "IslandModifiers.h"
+#include "IslandSynTex.h"
 #include "StructUtils/InstancedStruct.h"
 #include "IslandPreset.generated.h"
 
+class UMaterialInterface;
 struct FIslandDefinition;
 
 USTRUCT()
@@ -27,6 +29,17 @@ struct FIslandGeneration
 {
 	GENERATED_BODY()
 
+	/** Another seed gives another island from the same values */
+	UPROPERTY(EditAnywhere, Category="Generation", meta=(ClampMin="0"))
+	int32 Seed = 1;
+
+	/** Width of one voxel, which is also about the size of the flat triangles. Half the size needs several times longer */
+	UPROPERTY(EditAnywhere, Category="Generation", meta=(ClampMin="1", ClampMax="32", Units="m"))
+	float VoxelSize = 4.f;
+
+	UPROPERTY(EditAnywhere, Category="Generation")
+	TSoftObjectPtr<UMaterialInterface> Material = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Planet/M_Terrain.M_Terrain")));
+
 	UPROPERTY(EditAnywhere, Category="Generation", meta=(ClampMin="100", ClampMax="1000", Units="m"))
 	FFloatInterval Radius = FFloatInterval(700.f, 1000.f);
 
@@ -45,8 +58,13 @@ struct FIslandGeneration
 	/** Each modifier works on the result of the one before */
 	UPROPERTY(EditAnywhere, Category="Generation", meta=(ExcludeBaseStruct))
 	TArray<TInstancedStruct<FIslandModifier>> Modifiers;
+
+	/** Separate geometry that stands on the island, such as a city. Each entry is one place */
+	UPROPERTY(EditAnywhere, Category="Generation", meta=(TitleProperty="Name"))
+	TArray<FIslandSynTex> SynTexLayers;
 };
 
+/** Everything about one island. Duplicate the asset to make another island */
 UCLASS()
 class UIslandPreset : public UDataAsset
 {
@@ -54,6 +72,8 @@ class UIslandPreset : public UDataAsset
 
 public:
 	UIslandPreset();
+
+	virtual void PreSave(FObjectPreSaveContext Context) override;
 
 	TSharedRef<const FIslandDefinition> CreateIsland(uint32 Seed) const;
 

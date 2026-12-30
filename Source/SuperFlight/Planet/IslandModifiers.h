@@ -40,6 +40,35 @@ struct FIslandBase : public FIslandModifier
 	virtual TSharedPtr<const FIslandShape> Create(const FIslandDefinition& Island, uint32 Seed) const override;
 };
 
+/** Use in place of Base. Noise decides where land is, so there can be bays, lakes and several small islands */
+USTRUCT(DisplayName="Noise land")
+struct FIslandNoiseLand : public FIslandModifier
+{
+	GENERATED_BODY()
+
+	/** Size of the largest noise features */
+	UPROPERTY(EditAnywhere, Category="Noise", meta=(ClampMin="50", Units="m"))
+	FFloatInterval FeatureSize = FFloatInterval(500.f, 800.f);
+
+	/** Layers of noise. Each has half the size of the one before */
+	UPROPERTY(EditAnywhere, Category="Noise", meta=(ClampMin="1", ClampMax="6"))
+	int32 Octaves = 4;
+
+	/** Strength of each layer compared to the one before. Higher is rougher */
+	UPROPERTY(EditAnywhere, Category="Noise", meta=(ClampMin="0.3", ClampMax="0.8"))
+	FFloatInterval Persistence = FFloatInterval(0.45f, 0.55f);
+
+	/** Part of the island radius where land gets lower toward the edge */
+	UPROPERTY(EditAnywhere, Category="Mask", meta=(ClampMin="0.05", ClampMax="1"))
+	FFloatInterval Softness = FFloatInterval(0.4f, 0.6f);
+
+	/** Lower noise is under water. Higher values leave less land */
+	UPROPERTY(EditAnywhere, Category="Mask", meta=(ClampMin="0.02", ClampMax="0.9"))
+	FFloatInterval Threshold = FFloatInterval(0.3f, 0.4f);
+
+	virtual TSharedPtr<const FIslandShape> Create(const FIslandDefinition& Island, uint32 Seed) const override;
+};
+
 /** Pushes the upper part of slopes outward */
 USTRUCT(DisplayName="Overhangs")
 struct FIslandOverhangs : public FIslandModifier

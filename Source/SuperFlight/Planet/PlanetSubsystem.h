@@ -18,7 +18,8 @@ public:
 
 	/** Meters. Negative is rock, positive is air or water */
 	double SampleTerrain(const FVector& Position) const;
-	void GenerateIsland();
+	void GenerateIsland(const TArray<FString>& Arguments);
+	bool HasPlanet() const { return Planet != nullptr; }
 
 private:
 	UPROPERTY(Transient)

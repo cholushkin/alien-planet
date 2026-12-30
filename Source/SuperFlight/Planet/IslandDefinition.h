@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IslandSynTex.h"
 
 class FIslandShape;
 
@@ -44,4 +45,5 @@ struct FIslandDefinition
 	FLinearColor RockColor = FLinearColor::Gray;
 	FLinearColor TopColor = FLinearColor::Green;
 	TArray<TSharedRef<const FIslandShape>> Shapes;
+	TArray<FIslandSynTex> SynTexLayers;
 };

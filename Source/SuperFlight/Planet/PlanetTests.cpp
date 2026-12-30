@@ -1,6 +1,7 @@
 #include "IslandDefinition.h"
 #include "IslandPreset.h"
 #include "PlanetTerrain.h"
+#include "SectorGrid.h"
 #include "TerrainMesher.h"
 #include "Math/RandomStream.h"
 #include "Misc/AutomationTest.h"
@@ -66,6 +67,7 @@ bool FPlanetModifierTest::RunTest(const FString& Parameters)
 {
 	const FPlanetTerrain Base = MakeTerrain<FIslandBase>(3);
 	TestTrue(TEXT("Base adds land"), CountDifferences(Base, FPlanetTerrain(1, nullptr), 0.0, 700.0) > 1000);
+	TestTrue(TEXT("Noise land adds land"), CountDifferences(MakeTerrain<FIslandNoiseLand>(3), FPlanetTerrain(1, nullptr), 0.0, 700.0) > 1000);
 	TestTrue(TEXT("Overhangs change the island"), CountDifferences(Base, MakeTerrain<FIslandBase, FIslandOverhangs>(3), 0.0, 700.0) > 100);
 	TestTrue(TEXT("Caves change the island"), CountDifferences(Base, MakeTerrain<FIslandBase, FIslandCaves>(3), 0.0, 700.0) > 100);
 	TestTrue(TEXT("Arches change the island"), CountDifferences(Base, MakeTerrain<FIslandBase, FIslandArches>(3), 0.0, 700.0) > 100);
@@ -165,6 +167,97 @@ bool FPlanetSkippedChunkTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("Some chunks are skipped"), Skipped > 100);
 	TestEqual(TEXT("Skipped chunks that contain surface"), Wrong, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlanetNoiseLandTest, "SuperFlight.Planet.NoiseLand", PlanetTestFlags)
+bool FPlanetNoiseLandTest::RunTest(const FString& Parameters)
+{
+	auto CountLand = [](float Threshold)
+	{
+		UIslandPreset* Preset = NewObject<UIslandPreset>();
+		FIslandNoiseLand NoiseLand;
+		NoiseLand.Threshold = FFloatInterval(Threshold, Threshold);
+		Preset->Generation.Modifiers.Reset();
+		Preset->Generation.Modifiers.Add(TInstancedStruct<FIslandModifier>::Make<FIslandNoiseLand>(NoiseLand));
+		const FPlanetTerrain Terrain(1, Preset->CreateIsland(3));
+		int32 Land = 0;
+		for (int32 Index = 0; Index < 10000; ++Index)
+		{
+			Land += Terrain.Sample(FVector((Index % 100 - 50) * 20.0, (Index / 100 - 50) * 20.0, 1.0)) < 0.f;
+		}
+		return Land;
+	};
+	const int32 Low = CountLand(0.2f);
+	const int32 High = CountLand(0.5f);
+	AddInfo(FString::Printf(TEXT("Land with threshold 0.2: %d, with 0.5: %d"), Low, High));
+	TestTrue(TEXT("There is land"), High > 100);
+	TestTrue(TEXT("A higher threshold leaves less land"), High < Low * 0.8);
+
+	const FPlanetTerrain Terrain = MakeTerrain<FIslandNoiseLand>(3);
+	int32 Skipped = 0;
+	int32 Wrong = 0;
+	for (int32 Index = 0; Index < 1000; ++Index)
+	{
+		const FVector Origin = FVector(Index % 20 - 10, Index / 20 % 10 * 2 - 10, Index / 200 - 1) * TestChunk;
+		if (!Terrain.MayContainSurface(FBox(Origin, Origin + FVector(TestChunk))))
+		{
+			++Skipped;
+			Wrong += TerrainMesher::Build(Terrain, Origin, TestVoxel).Triangles.Num() > 0;
+		}
+	}
+	TestTrue(TEXT("Some chunks are skipped"), Skipped > 100);
+	TestEqual(TEXT("Skipped chunks that contain surface"), Wrong, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlanetSynTexTest, "SuperFlight.Planet.SynTexStandsOnGround", PlanetTestFlags)
+bool FPlanetSynTexTest::RunTest(const FString& Parameters)
+{
+	const FPlanetTerrain Terrain = MakeDefaultTerrain(1);
+	FIslandSynTex Layer;
+	Layer.Position = FVector2D(120.0, -80.0);
+	Layer.SynTex.Seed = 1;
+	Layer.SynTex.bMask = false;
+	Layer.SynTex.Pattern.Width = 4;
+	Layer.SynTex.Pattern.Height = 4;
+	Layer.SynTex.Pattern.Values.Init(0.f, 16);
+
+	FVector Origin;
+	const FTerrainMesh Mesh = Layer.Build(Terrain, Origin);
+	const FBox Box(Mesh.Positions);
+	TestTrue(TEXT("Rock below the origin"), Terrain.Sample(Origin - FVector(0.0, 0.0, 0.1)) < 0.f);
+	TestTrue(TEXT("Air above the origin"), Terrain.Sample(Origin + FVector(0.0, 0.0, 0.1)) > 0.f);
+	TestEqual(TEXT("Top"), Box.Max.Z, double(Layer.Height), 0.01);
+	TestEqual(TEXT("Bottom"), Box.Min.Z, -double(Layer.Foundation), 0.01);
+	TestEqual(TEXT("Width"), Box.GetSize().X, double(Layer.Width), 0.01);
+	TestEqual(TEXT("Triangles in the dynamic mesh"), TerrainMesher::ToDynamicMesh(Mesh, 100.0).TriangleCount(), Mesh.Triangles.Num());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSectorGridTest, "SuperFlight.Planet.SectorGrid", PlanetTestFlags)
+bool FSectorGridTest::RunTest(const FString& Parameters)
+{
+	const FSectorGrid Grid{ 3072.0 };
+	for (int32 Row = -3; Row <= 3; ++Row)
+	{
+		for (int32 Column = -3; Column <= 3; ++Column)
+		{
+			const FIntPoint Sector(Column, Row);
+			const FVector2D Center = Grid.GetCenter(Sector);
+			TestEqual(TEXT("Center belongs to its sector"), Grid.FindSector(Center), Sector);
+			TestEqual(TEXT("Border is half a width from the center"), Grid.GetBorderDistance(Center), 1536.0, 0.01);
+			for (int32 Corner = 0; Corner < 6; ++Corner)
+			{
+				const FVector2D Position = Grid.GetCorner(Sector, Corner);
+				const FVector2D Side = (Position + Grid.GetCorner(Sector, Corner + 1)) * 0.5;
+				TestEqual(TEXT("Inside a corner"), Grid.FindSector(FMath::Lerp(Center, Position, 0.99)), Sector);
+				TestEqual(TEXT("Inside a side"), Grid.FindSector(FMath::Lerp(Center, Side, 0.99)), Sector);
+				TestNotEqual(TEXT("Outside a side"), Grid.FindSector(FMath::Lerp(Center, Side, 1.01)), Sector);
+				TestEqual(TEXT("Side is on the border"), Grid.GetBorderDistance(Side), 0.0, 0.01);
+			}
+		}
+	}
 	return true;
 }
 

@@ -22,12 +22,13 @@ AGENTS.md         rules for AI agents (CLAUDE.md imports it)
 
 ## Code
 
-There is one runtime module, `SuperFlight`, in `Source/SuperFlight/`.
+There are two runtime modules. `SynTex` in `Source/SynTex/` generates images and geometry from a sample texture: [Planet.md](Planet.md#syntex-layers). `SuperFlight` in `Source/SuperFlight/` is the game:
 
 | Path | Contents |
 |---|---|
 | `SuperFlightCharacter` | Walking, jumping and flying character with an orbiting camera (spring arm). Flight: [Flight.md](Flight.md) |
 | `SuperFlightGameMode`, `SuperFlightPlayerController` | Template game mode and player controller |
+| `Flight/` | Beam and rings below the flying character: [Flight.md](Flight.md#flight-beam) |
 | `Planet/` | Generated island: [Planet.md](Planet.md) |
 | `Ocean/` | Ocean surface and mood: [Ocean.md](Ocean.md) |
 | `Variant_Combat/`, `Variant_Platforming/`, `Variant_SideScrolling/` | Template sample games, not used by the default map |
