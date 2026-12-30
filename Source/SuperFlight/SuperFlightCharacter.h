@@ -10,6 +10,7 @@
 
 class USpringArmComponent;
 class UCameraComponent;
+class UFlightBeamComponent;
 class UInputAction;
 class UInputMappingContext;
 class UAnimMontage;
@@ -65,6 +66,9 @@ class ASuperFlightCharacter : public ACharacter
 	/** Follow camera */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UCameraComponent* FollowCamera;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UFlightBeamComponent> FlightBeam;
 	
 protected:
 

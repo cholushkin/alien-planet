@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SuperFlightCharacter.h"
+#include "FlightBeamComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -56,6 +57,9 @@ ASuperFlightCharacter::ASuperFlightCharacter()
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
+
+	FlightBeam = CreateDefaultSubobject<UFlightBeamComponent>(TEXT("FlightBeam"));
+	FlightBeam->SetupAttachment(RootComponent);
 
 	// Note: The skeletal mesh and anim blueprint references on the Mesh component (inherited from Character) 
 	// are set in the derived blueprint asset named ThirdPersonCharacter (to avoid direct content references in C++)
@@ -337,6 +341,7 @@ void ASuperFlightCharacter::BeginFlight()
 	bGroundOrientRotationToMovement = Movement->bOrientRotationToMovement;
 	Movement->bOrientRotationToMovement = false;
 	ApplyFlightSettings();
+	FlightBeam->Show();
 
 	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
 	{
@@ -359,6 +364,7 @@ void ASuperFlightCharacter::EndFlight()
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 	Movement->MaxAcceleration = GroundMaxAcceleration;
 	Movement->bOrientRotationToMovement = bGroundOrientRotationToMovement;
+	FlightBeam->Hide();
 
 	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance(); AnimInstance && FlightMontage)
 	{
